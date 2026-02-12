@@ -46,7 +46,7 @@ Súbory v tomto priečinku definujú životný cyklus aplikácie, závislosti a 
 
 ---
 
-## �️ Vývojárske Nástroje (Tools)
+## 🛠️ Vývojárske Nástroje (Tools)
 Prehľad príkazov a programov, ktoré budeš pri práci používať.
 
 *   **Príkaz `make` (GNU Make)**
@@ -78,7 +78,7 @@ Prehľad príkazov a programov, ktoré budeš pri práci používať.
 
 ---
 
-## �📂 src (Source Code) - Aplikačná Logika
+## 📂 src (Source Code) - Aplikačná Logika
 Zdrojový kód je organizovaný podľa funkcionality a zodpovednosti komponentov.
 
 ### 📄 Vstupné Body (Entry Points)
@@ -132,7 +132,7 @@ Tieto priečinky a súbory sú výstupom build procesu a nemali by byť verziono
 *   **android/**: Natívny Android projekt vygenerovaný Capacitorom. Obsahuje Gradle build skripty a natívny Java/Kotlin kód.
 *   **node_modules/**: Priečinok obsahujúci stiahnuté binárne a textové závislosti definované v `package.json`.
 
-### �� Android Artefakty (Výstupy Buildu
+### 🏗️ Android Artefakty (Výstupy Buildu)
 Tieto súbory vznikajú po spustení príkazu `make rebuild-apk`.
 
 *   **Investor.apk**
