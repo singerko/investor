@@ -5,7 +5,7 @@ Tento dokument slúži ako technický sprievodca projektom **Investor**. Poskytu
 ## 📂 Koreňový Priečinok (Root) - Konfigurácia a Build
 Súbory v tomto priečinku definujú životný cyklus aplikácie, závislosti a buildovací proces.
 
-*   [**Makefile**](file:///home/singer-nike/project/core/ai/investor/Makefile)
+*   [**Makefile**](Makefile)
     *   **Používa ho:** GNU Make
     *   **Technický popis:** Súbor pre nástroj GNU Make, ktorý automatizuje bežné vývojárske úlohy. Slúži ako abstrakčná vrstva nad Docker/Podman príkazmi.
     *   **Účel:** Zjednodušuje spúšťanie príkazov v kontajneri bez nutnosti poznať presnú syntax Dockeru.
@@ -14,13 +14,13 @@ Súbory v tomto priečinku definujú životný cyklus aplikácie, závislosti a 
         *   `make dev`: Spustenie lokálneho vývojového servera (localhost:5173).
         *   `make rebuild-apk`: Kompletný build proces (Web -> Capacitor -> Android Gradle -> APK).
 
-*   [**Containerfile**](file:///home/singer-nike/project/core/ai/investor/Containerfile)
+*   [**Containerfile**](Containerfile)
     *   **Používa ho:** Podman (alebo Docker)
     *   **Technický popis:** Definícia obrazu (image) pre OCI kontajner (Docker/Podman). Využíva `node:20` ako base image.
     *   **Účel:** **Izolácia vývojového prostredia.** Umožňuje definovať presné verzie nástrojov (Node.js, npm) v uzavretom prostredí.
     *   **Výhoda:** Týmto prístupom oddelíme vývojárske prostredie od operačného systému hostiteľa. Všetky knižnice a závislosti sú inštalované iba vo vnútri kontajnera, čo zaručuje, že po odstránení projektu nezostane v systéme žiadny "odpad" (nepotrebné knižnice, globálne npm balíčky). Zaručuje tiež, že každý vývojár má identické prostredie.
 
-*   [**package.json**](file:///home/singer-nike/project/core/ai/investor/package.json)
+*   [**package.json**](package.json)
     *   **Používa ho:** Node.js (npm)
     *   **Technický popis:** Manifest súbor pre Node.js ekosystém. Definuje metadáta projektu a závislosti.
     *   **Účel:**
@@ -28,18 +28,18 @@ Súbory v tomto priečinku definujú životný cyklus aplikácie, závislosti a 
         *   `devDependencies`: Nástroje potrebné len pri vývoji (TypeScript, Vite, ESLint).
         *   `scripts`: Definícia príkazov ako `build`, `dev`, `lint`.
 
-*   [**vite.config.ts**](file:///home/singer-nike/project/core/ai/investor/vite.config.ts)
+*   [**vite.config.ts**](vite.config.ts)
     *   **Používa ho:** Vite Bundler
     *   **Technický popis:** Konfiguračný súbor pre bundler Vite.
     *   **Účel:** Riadi proces transpilácie (TypeScript -> JavaScript), minifikácie kódu a spracovania assets.
     *   **Dôležité:** Obsahuje definíciu `define: { '__APP_VERSION__': ... }`, ktorá počas buildu vstrekuje verziu z `package.json` do premennej dostupnej v aplikácii.
 
-*   [**capacitor.config.ts**](file:///home/singer-nike/project/core/ai/investor/capacitor.config.ts)
+*   [**capacitor.config.ts**](capacitor.config.ts)
     *   **Používa ho:** Capacitor CLI
     *   **Technický popis:** Konfigurácia runtime prostredia Capacitor bridge.
     *   **Účel:** Mapuje webovú aplikáciu na natívny Android balíček (`com.singer.investor`). Nastavuje `webDir` (priečinok `dist`), ktorý sa má zabaliť do aplikácie.
 
-*   [**tsconfig.json**](file:///home/singer-nike/project/core/ai/investor/tsconfig.json)
+*   [**tsconfig.json**](tsconfig.json)
     *   **Používa ho:** TypeScript Compiler (tsc)
     *   **Technický popis:** Konfigurácia TypeScript kompilátora.
     *   **Účel:** Definuje pravidlá typovej kontroly (Strict Mode) a cieľovú verziu ECMAScriptu. Zabezpečuje statickú analýzu kódu pred spustením.
@@ -82,14 +82,14 @@ Prehľad príkazov a programov, ktoré budeš pri práci používať.
 Zdrojový kód je organizovaný podľa funkcionality a zodpovednosti komponentov.
 
 ### 📄 Vstupné Body (Entry Points)
-*   [**src/main.tsx**](file:///home/singer-nike/project/core/ai/investor/src/main.tsx)
+*   [**src/main.tsx**](src/main.tsx)
     *   **Popis:** Bootstrapping aplikácie. Zodpovedá za mountovanie React Virtual DOM do DOM stromu prehliadača (`document.getElementById('root')`).
-*   [**src/App.tsx**](file:///home/singer-nike/project/core/ai/investor/src/App.tsx)
+*   [**src/App.tsx**](src/App.tsx)
     *   **Popis:** Root komponent. Implementuje **Client-Side Routing** (vlastná správa stavu navigácie) a Layout (Hlavička, Spodná navigácia).
     *   **Architektúra:** Obaľuje aplikáciu do `AssetProvider` (Context API), čím sprístupňuje globálny stav.
 
 ### 📂 src/store (State Management)
-*   [**src/store/AssetContext.tsx**](file:///home/singer-nike/project/core/ai/investor/src/store/AssetContext.tsx)
+*   [**src/store/AssetContext.tsx**](src/store/AssetContext.tsx)
     *   **Vzor:** React Context API + Provider Pattern.
     *   **Účel:** Centralizované úložisko dát (Single Source of Truth) pre aktíva a transakcie.
     *   **Funkcionalita:** 
@@ -97,7 +97,7 @@ Zdrojový kód je organizovaný podľa funkcionality a zodpovednosti komponentov
         *   Perzistencia dát pomocou `localStorage` (dáta prežijú reštart aplikácie).
 
 ### 📂 src/services (Service Layer)
-*   [**src/services/PriceService.ts**](file:///home/singer-nike/project/core/ai/investor/src/services/PriceService.ts)
+*   [**src/services/PriceService.ts**](src/services/PriceService.ts)
     *   **Účel:** Abstrkcia komunikácie s externými API (CoinGecko, CryptoCompare).
     *   **Technické detaily:**
         *   Využíva `CapacitorHttp` plugin pre natívne HTTP požiadavky (obchádza CORS obmedzenia prehliadača).
@@ -106,20 +106,20 @@ Zdrojový kód je organizovaný podľa funkcionality a zodpovednosti komponentov
 
 ### 📂 src/pages (Views)
 Reprezentujú logické obrazovky aplikácie.
-*   [**src/pages/Dashboard.tsx**](file:///home/singer-nike/project/core/ai/investor/src/pages/Dashboard.tsx)
+*   [**src/pages/Dashboard.tsx**](src/pages/Dashboard.tsx)
     *   **Popis:** Prezentačná vrstva pre celkový prehľad. Agreguje dáta z `usePortfolioStats`.
-*   [**src/pages/AssetsManager.tsx**](file:///home/singer-nike/project/core/ai/investor/src/pages/AssetsManager.tsx)
+*   [**src/pages/AssetsManager.tsx**](src/pages/AssetsManager.tsx)
     *   **Popis:** Rozhranie pre správu konfigurácie aktív (Assets CRUD).
 
 ### 📂 src/components (UI Components)
 Znovupoužiteľné UI prvky.
-*   [**src/components/AssetDetail.tsx**](file:///home/singer-nike/project/core/ai/investor/src/components/AssetDetail.tsx)
-*   [**src/components/TransactionList.tsx**](file:///home/singer-nike/project/core/ai/investor/src/components/TransactionList.tsx)
-*   [**src/components/AddTransactionForm.tsx**](file:///home/singer-nike/project/core/ai/investor/src/components/AddTransactionForm.tsx)
+*   [**src/components/AssetDetail.tsx**](src/components/AssetDetail.tsx)
+*   [**src/components/TransactionList.tsx**](src/components/TransactionList.tsx)
+*   [**src/components/AddTransactionForm.tsx**](src/components/AddTransactionForm.tsx)
     *   **Popis:** Formuláre a zoznamy s vlastnou logikou validácie vstupov a formátovania dát.
 
 ### 📂 src/hooks (Custom Hooks)
-*   [**src/hooks/usePortfolioStats.ts**](file:///home/singer-nike/project/core/ai/investor/src/hooks/usePortfolioStats.ts)
+*   [**src/hooks/usePortfolioStats.ts**](src/hooks/usePortfolioStats.ts)
     *   **Účel:** Oddelenie výpočtovej logiky od UI (Separation of Concerns).
     *   **Funkcionalita:** Real-time výpočet hodnoty portfólia, váženého priemeru nákupných cien a ROI (Return on Investment). Využíva `useMemo` pre memoizáciu náročných výpočtov.
 
