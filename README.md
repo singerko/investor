@@ -26,13 +26,13 @@ Mobilná aplikácia na sledovanie investičného portfólia (Krypto & Akcie), po
     *   Responzívny dizajn optimalizovaný pre mobilné zariadenia.
     *   Vlastná ikona a Splash screen.
 
-## � Ukážky
+## 📱 Ukážky
 
 | Prehľad Portfólia | Správa Aktív | Pridanie Transakcie |
 | :---: | :---: | :---: |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Assets](docs/screenshots/assets.png) | ![Add Transaction](docs/screenshots/add_transaction.png) |
 
-## �🛠 Technológie
+## 🛠️ Technológie
 
 *   **Frontend:** React 19, TypeScript, Vite
 *   **UI/UX:** Vlastný CSS dizajn systém, Lucide React (ikony)
