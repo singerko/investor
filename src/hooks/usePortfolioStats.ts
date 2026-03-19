@@ -4,12 +4,14 @@ import { PriceService, type AssetDefinition } from '../services/PriceService';
 
 export interface AssetStat {
     symbol: string;
+    type: 'CRYPTO' | 'STOCK';
     amount: number;
     avgBuyPrice: number; // EUR
     currentPrice: number; // EUR
     currentValue: number; // EUR
     profit: number; // EUR
     profitPercent: number; // %
+    oldestBuyDate: string | null; // ISO dátum najstaršieho aktívneho nákupu
 }
 
 export const usePortfolioStats = () => {
@@ -54,7 +56,18 @@ export const usePortfolioStats = () => {
                 console.log(`[usePortfolioStats] Batch fetching prices for ${assetsToFetch.length} assets`);
                 const newPrices = await PriceService.getMultiplePricesInEUR(assetsToFetch);
                 console.log('[usePortfolioStats] All prices fetched:', newPrices);
-                setPrices(newPrices);
+                // Zachovanie poslednej známej ceny: ak nová cena je 0 alebo chýba,
+                // ponecháme starú cenu (napr. pri nedostupnom webe)
+                setPrices(prev => {
+                    const merged = { ...prev };
+                    for (const [assetId, price] of Object.entries(newPrices)) {
+                        if (price > 0) {
+                            merged[assetId] = price;
+                        }
+                        // Ak price === 0, ponecháme prev[assetId] (poslednú známu cenu)
+                    }
+                    return merged;
+                });
 
                 // Store in window for debug panel
                 (window as any).__debugPrices = newPrices;
@@ -106,14 +119,24 @@ export const usePortfolioStats = () => {
             const profit = currentValue - totalCostForAsset;
             const profitPercent = totalCostForAsset > 0 ? (profit / totalCostForAsset) * 100 : 0;
 
+            // Najstarší aktívny nákup (pre výpočet doby v pozícii / časový test)
+            const oldestBuyDate = relevantBuys.length > 0
+                ? relevantBuys.reduce((oldest, t) =>
+                    new Date(t.date) < new Date(oldest) ? t.date : oldest,
+                    relevantBuys[0].date
+                )
+                : null;
+
             assetStats.push({
                 symbol: asset.symbol,
+                type: asset.type,
                 amount: totalAmount,
                 avgBuyPrice,
                 currentPrice,
                 currentValue,
                 profit,
-                profitPercent
+                profitPercent,
+                oldestBuyDate
             });
 
             totalValue += currentValue;

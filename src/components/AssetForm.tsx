@@ -13,6 +13,8 @@ interface AssetFormProps {
             provider: PriceProvider;
             coinGeckoId?: string;
             manualPrice?: number;
+            isin?: string;
+            yahooSymbol?: string;
         };
     }) => void;
     onCancel: () => void;
@@ -24,6 +26,8 @@ interface AssetFormProps {
             provider: PriceProvider;
             coinGeckoId?: string;
             manualPrice?: number;
+            isin?: string;
+            yahooSymbol?: string;
         };
     };
 }
@@ -35,9 +39,27 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
     const [symbol, setSymbol] = useState(initialData?.symbol || '');
     const [name, setName] = useState(initialData?.name || '');
     const [type, setType] = useState<AssetType>(initialData?.type || 'CRYPTO');
-    const [provider, setProvider] = useState<PriceProvider>(initialData?.priceSource.provider || 'COINGECKO');
+    const [provider, setProvider] = useState<PriceProvider>(() => {
+        const p = initialData?.priceSource.provider || 'COINGECKO';
+        const t = initialData?.type || 'CRYPTO';
+        // Ak je akcia s krypto providerom (stará konfigurácia), prepneme na YAHOO
+        if (t === 'STOCK' && (p === 'COINGECKO' || p === 'CRYPTOCOMPARE')) return 'YAHOO';
+        return p;
+    });
     const [coinGeckoId, setCoinGeckoId] = useState(initialData?.priceSource.coinGeckoId || '');
     const [manualPrice, setManualPrice] = useState(initialData?.priceSource.manualPrice?.toString() || '');
+    const [isin, setIsin] = useState(initialData?.priceSource.isin || '');
+    const [yahooSymbol, setYahooSymbol] = useState(initialData?.priceSource.yahooSymbol || '');
+
+    // Pri zmene typu aktíva automaticky prepneme vhodný provider
+    const handleTypeChange = (newType: AssetType) => {
+        setType(newType);
+        if (newType === 'STOCK' && (provider === 'COINGECKO' || provider === 'CRYPTOCOMPARE')) {
+            setProvider('YAHOO');
+        } else if (newType === 'CRYPTO' && provider === 'YAHOO') {
+            setProvider('COINGECKO');
+        }
+    };
 
     // === Odoslanie Formulára ===
     const handleSubmit = (e: React.FormEvent) => {
@@ -45,15 +67,15 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
 
         // Vytvoríme objekt s dátami a pošleme ho rodičovi cez 'onSubmit' callback.
         onSubmit({
-            symbol: symbol.toUpperCase(), // Symboly držíme veľkými písmenami (BTC, ETH)
+            symbol: symbol.toUpperCase(),
             name,
             type,
             priceSource: {
                 provider,
-                // CoinGecko ID posielame len ak je provider CoinGecko
                 coinGeckoId: provider === 'COINGECKO' && coinGeckoId ? coinGeckoId : undefined,
-                // Manuálnu cenu posielame len ak je provider Manual
-                manualPrice: provider === 'MANUAL' && manualPrice ? parseFloat(manualPrice) : undefined
+                manualPrice: provider === 'MANUAL' && manualPrice ? parseFloat(manualPrice) : undefined,
+                isin: type === 'STOCK' && isin ? isin.toUpperCase() : undefined,
+                yahooSymbol: type === 'STOCK' && yahooSymbol ? yahooSymbol.toUpperCase() : undefined
             }
         });
     };
@@ -90,7 +112,7 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
                 {/* Typ Aktíva */}
                 <div className="input-group">
                     <label>Typ *</label>
-                    <select value={type} onChange={e => setType(e.target.value as AssetType)}>
+                    <select value={type} onChange={e => handleTypeChange(e.target.value as AssetType)}>
                         <option value="CRYPTO">Kryptomena (Cryptocurrency)</option>
                         <option value="STOCK">Akcia (Stock)</option>
                     </select>
@@ -100,11 +122,44 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
                 <div className="input-group">
                     <label>Zdroj Ceny *</label>
                     <select value={provider} onChange={e => setProvider(e.target.value as PriceProvider)}>
-                        <option value="COINGECKO">CoinGecko (Zadarmo API)</option>
-                        <option value="CRYPTOCOMPARE">CryptoCompare (Fallback)</option>
+                        {type === 'STOCK' && <option value="YAHOO">Yahoo Finance (cez ISIN)</option>}
+                        {type === 'CRYPTO' && <option value="COINGECKO">CoinGecko (Zadarmo API)</option>}
+                        {type === 'CRYPTO' && <option value="CRYPTOCOMPARE">CryptoCompare (Fallback)</option>}
                         <option value="MANUAL">Manuálne Zadaná Cena</option>
                     </select>
                 </div>
+
+                {/* ISIN a Yahoo Ticker pre akcie */}
+                {type === 'STOCK' && (
+                    <>
+                        <div className="input-group">
+                            <label>ISIN (Voliteľné)</label>
+                            <input
+                                type="text"
+                                value={isin}
+                                onChange={e => setIsin(e.target.value)}
+                                placeholder="napr. IE00B1TXK627"
+                            />
+                            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
+                                Medzinárodné identifikačné číslo cenného papiera (12 znakov).
+                            </div>
+                        </div>
+                        {provider === 'YAHOO' && (
+                            <div className="input-group">
+                                <label>Yahoo Finance Ticker (Voliteľné)</label>
+                                <input
+                                    type="text"
+                                    value={yahooSymbol}
+                                    onChange={e => setYahooSymbol(e.target.value)}
+                                    placeholder="napr. IWDA.AS, AAPL, SAP.DE"
+                                />
+                                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
+                                    Ak zadáte ISIN, ticker sa dohľadá automaticky. Ticker vyplňte len ak automatické dohľadanie nefunguje (napr. IWDA.AS = iShares MSCI World na Amsterdame).
+                                </div>
+                            </div>
+                        )}
+                    </>
+                )}
 
                 {/* Podmienené polia podľa zdroja ceny */}
                 {provider === 'COINGECKO' && (

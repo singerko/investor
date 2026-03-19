@@ -65,10 +65,224 @@ export interface AssetDefinition {
     name: string;
     type: 'CRYPTO' | 'STOCK';
     priceSource: {
-        provider: 'COINGECKO' | 'CRYPTOCOMPARE' | 'MANUAL';
+        provider: 'COINGECKO' | 'CRYPTOCOMPARE' | 'MANUAL' | 'YAHOO';
         coinGeckoId?: string;
         manualPrice?: number;
+        isin?: string;
+        yahooSymbol?: string;
     };
+}
+
+// Cache pre ISIN -> Yahoo Finance ticker symbol (aby sme neopakovali API volania)
+const isinToYahooSymbolCache: Map<string, string> = new Map();
+
+// === Yahoo Finance Crumb (vyžadované od 2024) ===
+// Yahoo Finance API vyžaduje crumb token + cookies pre autorizáciu.
+// Postup: 1) navštíviť finance.yahoo.com (uloží cookies), 2) získať crumb token.
+let yahooCrumb: string | null = null;
+let yahooCrumbFetchedAt: number = 0;
+const CRUMB_TTL_MS = 60 * 60 * 1000; // 1 hodina
+
+async function ensureYahooCrumb(): Promise<string | null> {
+    const now = Date.now();
+    if (yahooCrumb && (now - yahooCrumbFetchedAt) < CRUMB_TTL_MS) {
+        return yahooCrumb;
+    }
+
+    try {
+        // Krok 1: Navštíviť Yahoo Finance — tým sa nastaví cookie session
+        await CapacitorHttp.get({
+            url: 'https://finance.yahoo.com/',
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5'
+            }
+        });
+
+        // Krok 2: Získať crumb token (vyžaduje cookies z kroku 1)
+        for (const server of ['query2', 'query1']) {
+            const crumbResponse = await CapacitorHttp.get({
+                url: `https://${server}.finance.yahoo.com/v1/test/getcrumb`,
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': 'text/plain,application/json,*/*'
+                }
+            });
+
+            if (crumbResponse.status === 200 && crumbResponse.data) {
+                const crumb = typeof crumbResponse.data === 'string'
+                    ? crumbResponse.data.trim()
+                    : String(crumbResponse.data);
+                if (crumb && crumb !== 'null' && crumb.length > 0) {
+                    yahooCrumb = crumb;
+                    yahooCrumbFetchedAt = now;
+                    console.log(`[PriceService] Yahoo crumb získaný (${server}): ${crumb}`);
+                    return crumb;
+                }
+            }
+        }
+    } catch (e) {
+        console.error('[PriceService] Nepodarilo sa získať Yahoo crumb:', e);
+    }
+    console.warn('[PriceService] Yahoo crumb nedostupný, pokračujem bez neho');
+    return null;
+}
+
+// Preferované typy cenných papierov pri vyhľadávaní (v poradí priorit)
+const PREFERRED_QUOTE_TYPES = ['ETF', 'EQUITY', 'MUTUALFUND', 'INDEX'];
+
+async function searchYahooSymbolByISIN(isin: string): Promise<string | null> {
+    if (isinToYahooSymbolCache.has(isin)) {
+        return isinToYahooSymbolCache.get(isin)!;
+    }
+
+    const crumb = await ensureYahooCrumb();
+    const crumbParam = crumb ? `&crumb=${encodeURIComponent(crumb)}` : '';
+
+    // Skúsime oba Yahoo Finance servery (query1 aj query2)
+    for (const server of ['query1', 'query2']) {
+        try {
+            const url = `https://${server}.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(isin)}&quotesCount=10&newsCount=0&enableFuzzyQuery=false&lang=en-US&region=US${crumbParam}`;
+            const response = await CapacitorHttp.get({
+                url,
+                headers: {
+                    'Accept': 'application/json',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                }
+            });
+
+            if (response.status === 200) {
+                const quotes: any[] = response.data?.quotes || [];
+                if (quotes.length === 0) continue;
+
+                // Preferujeme ETF/EQUITY pred ostatnými typmi
+                const sorted = [...quotes].sort((a, b) => {
+                    const ai = PREFERRED_QUOTE_TYPES.indexOf(a.quoteType || '');
+                    const bi = PREFERRED_QUOTE_TYPES.indexOf(b.quoteType || '');
+                    const aScore = ai === -1 ? 999 : ai;
+                    const bScore = bi === -1 ? 999 : bi;
+                    return aScore - bScore;
+                });
+
+                const best = sorted[0];
+                if (best?.symbol) {
+                    isinToYahooSymbolCache.set(isin, best.symbol);
+                    console.log(`[PriceService] ISIN ${isin} -> Yahoo (${server}): ${best.symbol} [${best.quoteType}]`);
+                    return best.symbol;
+                }
+            } else {
+                console.warn(`[PriceService] Yahoo ${server} search vráti status ${response.status} pre ISIN ${isin}`);
+            }
+        } catch (e) {
+            console.warn(`[PriceService] Yahoo ${server} ISIN vyhľadávanie zlyhalo pre ${isin}:`, e);
+        }
+    }
+
+    console.warn(`[PriceService] Yahoo ISIN vyhľadávanie neuspelo pre ${isin} na žiadnom serveri`);
+    return null;
+}
+
+// === Boerse Frankfurt fallback ===
+// Priama EUR cena podľa ISIN bez potreby Yahoo tickera.
+// Skúšame XETR (Xetra) a XFRA (Frankfurt) burzu.
+async function tryBoerseFrankfurt(isin: string): Promise<number> {
+    for (const mic of ['XETR', 'XFRA']) {
+        try {
+            const url = `https://api.boerse-frankfurt.de/v1/data/quote_box/single?isin=${isin}&mic=${mic}`;
+            const response = await CapacitorHttp.get({
+                url,
+                headers: {
+                    'Accept': 'application/json',
+                    'User-Agent': 'Mozilla/5.0',
+                    'Origin': 'https://www.boerse-frankfurt.de',
+                    'Referer': 'https://www.boerse-frankfurt.de/'
+                }
+            });
+
+            if (response.status === 200) {
+                const d = response.data;
+                console.log(`[PriceService] Boerse Frankfurt (${mic}) odpoveď pre ${isin}:`, JSON.stringify(d).substring(0, 300));
+                // Skúšame rôzne možné názvy polí
+                const lastPrice = d?.lastPrice ?? d?.close ?? d?.price ?? d?.currentPrice
+                    ?? d?.data?.lastPrice ?? d?.data?.close ?? d?.data?.price;
+                if (lastPrice && lastPrice > 0) {
+                    console.log(`[PriceService] Boerse Frankfurt (${mic}) cena pre ${isin}: €${lastPrice}`);
+                    return lastPrice;
+                }
+                console.warn(`[PriceService] Boerse Frankfurt (${mic}) nenašlo cenu v odpovedi pre ${isin}`);
+            } else {
+                console.warn(`[PriceService] Boerse Frankfurt ${mic} status ${response.status} pre ${isin}`);
+            }
+        } catch (e) {
+            console.warn(`[PriceService] Boerse Frankfurt ${mic} zlyhalo pre ${isin}:`, e);
+        }
+    }
+    return 0;
+}
+
+async function fetchYahooQuotes(symbols: string[]): Promise<Record<string, { price: number; currency: string }>> {
+    const results: Record<string, { price: number; currency: string }> = {};
+    if (symbols.length === 0) return results;
+
+    const crumb = await ensureYahooCrumb();
+    const crumbParam = crumb ? `&crumb=${encodeURIComponent(crumb)}` : '';
+
+    for (const server of ['query1', 'query2']) {
+        try {
+            const url = `https://${server}.finance.yahoo.com/v7/finance/quote?symbols=${symbols.join(',')}&fields=regularMarketPrice,currency${crumbParam}`;
+            const response = await CapacitorHttp.get({
+                url,
+                headers: {
+                    'Accept': 'application/json',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                }
+            });
+
+            if (response.status === 200) {
+                const quotes = response.data?.quoteResponse?.result as any[];
+                if (quotes && quotes.length > 0) {
+                    for (const q of quotes) {
+                        if (q.regularMarketPrice !== undefined) {
+                            results[q.symbol] = { price: q.regularMarketPrice, currency: q.currency || 'USD' };
+                        }
+                    }
+                    console.log(`[PriceService] Yahoo quotes (${server}) úspešné pre: ${Object.keys(results).join(', ')}`);
+                    return results;
+                }
+            } else {
+                console.warn(`[PriceService] Yahoo quotes ${server} status ${response.status}`);
+            }
+        } catch (e) {
+            console.warn(`[PriceService] Yahoo batch fetch (${server}) zlyhalo:`, e);
+        }
+    }
+
+    // Fallback: skúsiť v8 chart API pre každý symbol individuálne
+    for (const symbol of symbols) {
+        if (results[symbol]) continue;
+        try {
+            const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1d`;
+            const response = await CapacitorHttp.get({
+                url,
+                headers: {
+                    'Accept': 'application/json',
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
+            });
+            if (response.status === 200) {
+                const meta = response.data?.chart?.result?.[0]?.meta;
+                if (meta?.regularMarketPrice) {
+                    results[symbol] = { price: meta.regularMarketPrice, currency: meta.currency || 'USD' };
+                    console.log(`[PriceService] Yahoo v8 chart cena pre ${symbol}: ${meta.regularMarketPrice} ${meta.currency}`);
+                }
+            }
+        } catch (e) {
+            console.warn(`[PriceService] Yahoo v8 chart zlyhalo pre ${symbol}:`, e);
+        }
+    }
+
+    return results;
 }
 
 export const PriceService = {
@@ -79,6 +293,7 @@ export const PriceService = {
         const results: Record<string, number> = {};
         const coinGeckoQueue: AssetDefinition[] = [];
         const cryptoCompareQueue: AssetDefinition[] = [];
+        const yahooQueue: AssetDefinition[] = [];
 
         // 1. Rozdelenie aktív podľa zdroja
         for (const asset of assets) {
@@ -92,6 +307,8 @@ export const PriceService = {
             // CoinGecko má prísnejšie limity na free API, preto ho šetríme.
             if (asset.priceSource.provider === 'COINGECKO') {
                 coinGeckoQueue.push(asset);
+            } else if (asset.priceSource.provider === 'YAHOO') {
+                yahooQueue.push(asset);
             } else {
                 cryptoCompareQueue.push(asset);
             }
@@ -232,6 +449,72 @@ export const PriceService = {
             }
         }
 
+        // 4. Spracovanie Yahoo Finance fronty (Akcie cez ISIN)
+        if (yahooQueue.length > 0) {
+            const assetsWithoutPrice = yahooQueue.filter(a => !results[a.id]);
+
+            // Krok 1: Získať Yahoo ticker symbol (priamo zadaný alebo cez ISIN vyhľadávanie)
+            const assetToYahooSymbol = new Map<string, string>(); // assetId -> yahooSymbol
+            for (const asset of assetsWithoutPrice) {
+                // Priorita 1: priamo zadaný Yahoo ticker symbol
+                if (asset.priceSource.yahooSymbol) {
+                    assetToYahooSymbol.set(asset.id, asset.priceSource.yahooSymbol.toUpperCase());
+                    continue;
+                }
+                // Priorita 2: vyhľadávanie podľa ISIN (skúša query1 aj query2)
+                const isin = asset.priceSource.isin;
+                if (isin) {
+                    const yahooSym = await searchYahooSymbolByISIN(isin);
+                    if (yahooSym) {
+                        assetToYahooSymbol.set(asset.id, yahooSym);
+                    } else {
+                        console.warn(`[PriceService] Yahoo ISIN lookup neúspešný pre ${isin}, použije sa Boerse Frankfurt fallback`);
+                    }
+                }
+            }
+
+            // Krok 2: Hromadné stiahnutie cien z Yahoo Finance
+            const uniqueSymbols = Array.from(new Set(assetToYahooSymbol.values()));
+            if (uniqueSymbols.length > 0) {
+                console.log(`[PriceService] Yahoo Finance: sťahujem ceny pre ${uniqueSymbols.join(', ')}`);
+                const yahooQuotes = await fetchYahooQuotes(uniqueSymbols);
+
+                // Krok 3: Konverzia na EUR a uloženie výsledkov
+                const eurRateCache: Record<string, number> = {};
+                for (const [assetId, yahooSym] of assetToYahooSymbol) {
+                    const quote = yahooQuotes[yahooSym];
+                    if (quote) {
+                        let priceInEur = quote.price;
+                        if (quote.currency !== 'EUR') {
+                            if (!eurRateCache[quote.currency]) {
+                                eurRateCache[quote.currency] = await PriceService.getExchangeRate(quote.currency, 'EUR');
+                            }
+                            priceInEur = quote.price * eurRateCache[quote.currency];
+                        }
+                        results[assetId] = priceInEur;
+                        console.log(`[PriceService] Yahoo cena pre ${yahooSym}: ${quote.price} ${quote.currency} = €${priceInEur.toFixed(4)}`);
+                    }
+                }
+            }
+
+            // Krok 4: Boerse Frankfurt fallback pre aktíva, ktoré stále nemajú cenu
+            // (Yahoo ISIN lookup aj priamy ticker zlyhali)
+            const stillMissing = assetsWithoutPrice.filter(a => !results[a.id] && a.priceSource.isin);
+            if (stillMissing.length > 0) {
+                console.log(`[PriceService] Boerse Frankfurt fallback pre ${stillMissing.length} aktív bez ceny...`);
+                for (const asset of stillMissing) {
+                    const bfPrice = await tryBoerseFrankfurt(asset.priceSource.isin!);
+                    if (bfPrice > 0) {
+                        results[asset.id] = bfPrice;
+                        console.log(`[PriceService] Boerse Frankfurt cena pre ${asset.symbol} (${asset.priceSource.isin}): €${bfPrice}`);
+                    } else {
+                        console.error(`[PriceService] Všetky zdroje ceny zlyhali pre ${asset.symbol} (ISIN: ${asset.priceSource.isin})`);
+                        storeApiError('YAHOO+BF', asset.priceSource.isin!, `Žiadny zdroj ceny nefungoval pre ${asset.symbol}`);
+                    }
+                }
+            }
+        }
+
         return results;
     },
 
@@ -266,6 +549,34 @@ export const PriceService = {
                     return 0;
                 }
             }
+        }
+
+        // Yahoo Finance (pre akcie — priamy ticker alebo ISIN lookup)
+        if (asset.priceSource.provider === 'YAHOO') {
+            const yahooSym = asset.priceSource.yahooSymbol?.toUpperCase()
+                ?? (asset.priceSource.isin ? await searchYahooSymbolByISIN(asset.priceSource.isin) : null);
+
+            if (yahooSym) {
+                const quotes = await fetchYahooQuotes([yahooSym]);
+                const quote = quotes[yahooSym];
+                if (quote) {
+                    let priceInEur = quote.price;
+                    if (quote.currency !== 'EUR') {
+                        const rate = await this.getExchangeRate(quote.currency, 'EUR');
+                        priceInEur = quote.price * rate;
+                    }
+                    return priceInEur;
+                }
+            }
+
+            // Fallback: Boerse Frankfurt (priama EUR cena podľa ISIN)
+            if (asset.priceSource.isin) {
+                console.warn(`[PriceService] Yahoo zlyhalo pre ${asset.symbol}, skúšam Boerse Frankfurt...`);
+                const bfPrice = await tryBoerseFrankfurt(asset.priceSource.isin);
+                if (bfPrice > 0) return bfPrice;
+            }
+
+            return 0;
         }
 
         // CryptoCompare (fallback alebo primárny zdroj)

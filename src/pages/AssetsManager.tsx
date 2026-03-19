@@ -131,7 +131,10 @@ export const AssetsManager: React.FC = () => {
                                     {asset.priceSource.provider === 'COINGECKO' && 'CoinGecko'}
                                     {asset.priceSource.provider === 'CRYPTOCOMPARE' && 'CryptoCompare'}
                                     {asset.priceSource.provider === 'MANUAL' && 'Manuálne'}
+                                    {asset.priceSource.provider === 'YAHOO' && 'Yahoo Finance'}
                                     {asset.priceSource.coinGeckoId && ` (${asset.priceSource.coinGeckoId})`}
+                                    {asset.priceSource.yahooSymbol && ` • ${asset.priceSource.yahooSymbol}`}
+                                    {asset.priceSource.isin && ` • ISIN: ${asset.priceSource.isin}`}
                                 </div>
                             </div>
 

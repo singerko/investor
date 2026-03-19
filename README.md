@@ -6,23 +6,43 @@ Mobilná aplikácia na sledovanie investičného portfólia (Krypto & Akcie), po
 
 ## 🚀 Kľúčové Vlastnosti
 
+*   **Viacero Portfólií:**
+    *   Neobmedzený počet portfólií (napr. vlastné, deti, partnerka).
+    *   Prepínanie, premenovávanie a mazanie portfólií priamo z hlavičky aplikácie.
+    *   Každé portfólio má vlastné aktíva, transakcie a štatistiky — zobrazenia automaticky reflektujú vybrané portfólio.
+    *   **Rozdelenie nákupu:** Jeden nákup (napr. 20 ks PEP) možno rozdeliť medzi viaceré portfóliá naraz — stačí zadať počty pre ostatné portfóliá, zostatok ide automaticky do aktuálneho. Ak aktívum v cieľovom portfóliu ešte neexistuje, vytvorí sa automaticky.
 *   **Sledovanie Portfólia:** Prehľad o celkovej hodnote, zisku/strate (v EUR aj %) a rozložení aktív.
 *   **Správa Aktív (Assets):**
-    *   Centralizovaná knižnica kryptomien a akcií.
+    *   Centralizovaná knižnica kryptomien a akcií (per portfólio).
     *   Podpora pre automatické sťahovanie cien z **CoinGecko** (vrátane podpory pre špecifické ID ako `mantle` pre MNT).
     *   Možnosť manuálneho zadávania cien.
     *   Automatická konverzia mien pri transakciách.
 *   **Transakcie:**
     *   Jednoduché pridávanie nákupov a predajov.
     *   Automatický výber aktíva z knižnice (žiadne preklepy).
-    *   História transakcií pre každé aktívum.
+    *   História transakcií filtrovaná podľa portfólia.
 *   **Inteligentný Predaj (Tax Optimization):**
     *   Pri predaji aplikácia automaticky odpisuje kusy z najvýhodnejších (najdrahších) nákupov ("Min-Price-Out" logika), čo pomáha pri daňovej optimalizácii (znižuje realizovaný zisk).
+*   **Grafy a Histórica Cien:**
+    *   Voliteľné snímanie cien každý deň o **9:00 a 21:00** (aktívuje sa v Nastaveniach).
+    *   Graf vývoja ceny pre každé aktívum (7D / 1M / 3M / 1R / Max).
+    *   Graf vývoja hodnoty celého portfólia.
+    *   Možnosť manuálneho snímku "Snímať teraz" v Nastaveniach.
 *   **Aktuálne Ceny:**
     *   Batch sťahovanie cien na pozadí (šetrí API limity).
-    *   Automatický fallback na CryptoCompare v prípade výpadku CoinGecko (s výnimkou kritických aktív ako MNT, kde je vynútený správny zdroj).
+    *   Automatický fallback na CryptoCompare v prípade výpadku CoinGecko.
+*   **Hotovostné Účty:**
+    *   Každé portfólio má vlastné hotovostné účty (pre každú menu zvlášť) + zdieľaný hlavný účet.
+    *   Manuálny vklad a výber hotovosti.
+    *   Pri nákupe aktíva sa automaticky odpočítajú prostriedky — najprv z portfóliového účtu, pri nedostatku z hlavného.
+    *   Pri predaji aktíva sa výťažok automaticky pripíše na portfóliový účet.
+    *   **FX P&L:** Pre účty v cudzej mene (napr. USD) aplikácia sleduje pôvodný EUR ekvivalent vkladu (`eurCostBasis`) a pri aktuálnom kurze zobrazuje kurzový zisk/stratu.
+    *   Konfigurácia hlavnej meny v Nastaveniach (EUR, USD, CZK, GBP, CHF).
+*   **Časový Test (Daňový):**
+    *   Konfigurovateľná minimálna doba držania pre akcie aj krypto (v dňoch).
+    *   Hodnota `0` = test vypnutý. Splnené pozície sú zvýraznené zelenou.
 *   **Dizajn:**
-    *   Moderné tmavé rozhranie (Dark Mode).
+    *   Moderné tmavé rozhranie (Dark Mode) aj svetlá téma.
     *   Responzívny dizajn optimalizovaný pre mobilné zariadenia.
     *   Vlastná ikona a Splash screen.
 
@@ -39,6 +59,7 @@ Mobilná aplikácia na sledovanie investičného portfólia (Krypto & Akcie), po
 *   **Mobile:** Capacitor 8 (Android)
 *   **Build System:** Podman (kontajnerizovaný build), Makefile
 *   **Data:** LocalStorage (perzistencia), Context API (state management)
+*   **Testovanie:** Vitest + jsdom + @testing-library/react
 
 ## 📦 Inštalácia a Spustenie
 
@@ -64,13 +85,20 @@ Tento projekt využíva `Makefile` a `Podman` pre izolované vývojové prostred
     # Spustí server na http://localhost:5173
     ```
 
-3.  **Build pre Android:**
+3.  **Spustenie testov:**
+    ```bash
+    make test
+    # Spustí Vitest (unit + integračné testy) v kontajneri
+    ```
+
+4.  **Build pre Android:**
     ```bash
     make rebuild-apk
-    # 1. Zbuildí React aplikáciu
-    # 2. Synchronizuje Capacitor
-    # 3. Zbuildí Android APK cez Gradle (v kontajneri)
-    # 4. Výsledné APK uloží ako ./Investor.apk
+    # 1. Spustí testy (build sa preruší pri zlyhaní testov)
+    # 2. Zbuildí React aplikáciu
+    # 3. Synchronizuje Capacitor
+    # 4. Zbuildí Android APK cez Gradle (v kontajneri)
+    # 5. Výsledné APK uloží ako ./Investor.apk
     ```
 
 4.  **Nasadenie na zariadenie:**
@@ -131,25 +159,25 @@ Vytvor mobile-first aplikáciu na sledovanie investičného portfólia pomocou R
 **Požiadavky na Projekt:**
 1.  **Technologický Stack:**
     - **Frontend:** React + TypeScript + Vite
-    - **Správa Stavu:** React Context API + LocalStorage perzistencia
-    - **Štýlovanie:** Vlastné CSS (Tmavý režim, optimalizované pre finančný dashboard)
+    - **Správa Stavu:** React Context API (AssetContext, CashContext, SettingsContext) + LocalStorage perzistencia
+    - **Štýlovanie:** Vlastné CSS (Tmavý režim aj svetlý, optimalizované pre finančný dashboard)
     - **Build Systém:** Kontajnerizované (Podman/Docker) prostredie spravované cez `Makefile`
+    - **Testovanie:** Vitest + jsdom + @testing-library/react; testy sa spúšťajú automaticky pred každým buildom
 
 2.  **Kľúčové Funkcionality:**
-    - **Dashboard:** Zobrazenie celkového zostatku (EUR), 24h zmena (%) a alokácia aktív.
-    - **Správa Aktív:**
-        - Pridať/Upraviť Aktíva (Symbol, Názov).
-        - Sťahovanie aktuálnych cien z CoinGecko API (dávkové požiadavky pre šetrenie limitov).
-        - Možnosť manuálnej úpravy ceny.
-    - **Transakcie:**
-        - Evidencia Nákupov/Predajov s automatickou konverziou mien (USD -> EUR).
-        - Výpočet realizovaného zisku/straty na základe logiky "Min-Price-Out" (daňová optimalizácia).
-    - **Mobilné UX:** Vstupy prispôsobené dotyku, Swipe-to-refresh, obsluha tlačidla Späť (Capacitor App Plugin).
+    - **Viacero Portfólií:** Neobmedzený počet portfólií, prepínanie v hlavičke, všetky pohľady filtrované podľa vybraného portfólia. Rozdelenie jedného nákupu medzi viaceré portfóliá (split transakcie).
+    - **Dashboard:** Celková hodnota portfólia (EUR/USD), celkový zisk/strata, SVG graf vývoja hodnoty (7D/1M/3M/1R/Max), Pull-to-refresh.
+    - **Správa Aktív:** Pridať/Upraviť Aktíva (Krypto aj Akcie/ETF). Krypto: CoinGecko + CryptoCompare fallback. Akcie: Yahoo Finance cez ISIN kód. Možnosť manuálnej ceny.
+    - **Transakcie:** Nákup/predaj s automatickou konverziou mien. "Min-Price-Out" logika pre daňovú optimalizáciu pri predaji (odpis z najdrahších nákupov). Časový test (konfigurovateľné dni, 0 = vypnutý).
+    - **Hotovostné Účty:** Každé portfólio + zdieľaný hlavný účet. Manuálny vklad/výber. Automatický odpočet pri nákupe (portfólio → hlavný fallback) a pripísanie pri predaji. FX P&L pre cudzie meny (sledovanie eurCostBasis).
+    - **Grafy a História Cien:** Automatické snímanie cien o 9:00 a 21:00. SVG line chart pre každé aktívum aj celé portfólio.
+    - **Mobilné UX:** Touch-friendly vstupy, Swipe-to-refresh, obsluha tlačidla Späť (Capacitor App Plugin).
 
 3.  **Špecifické Implementačné Detaily:**
-    - Použi `Makefile` na skriptovanie častých príkazov: `make dev`, `make build`, `make rebuild-apk`.
-    - **Kontajnerizácia:** Použi Podman/Docker na namountovanie zdrojového kódu do kontajnera pre vývoj (hot-reload) aj buildovanie, aby ostal hostiteľský systém čistý.
+    - Použi `Makefile` na skriptovanie: `make dev`, `make build`, `make test`, `make rebuild-apk`.
+    - **Kontajnerizácia:** Podman/Docker pre izoláciu vývojového prostredia od hostiteľa.
+    - **Testovanie:** Unit testy pre CashContext logiku (deposit, withdraw, deductForBuy, addFromSell, FX P&L základ) + integračné testy pre nákup/predaj akcií a krypta. `make build` automaticky spustí testy pred kompiláciou.
     - Správne ošetri navigáciu tlačidlom Späť na Androide.
-    - Zabezpeč nulové externé runtime závislosti (sebestačná PWA).
+    - Automatické verzionovanie (patch bump) pri každom `make rebuild-apk`.
 ```
 </details>
