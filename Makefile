@@ -1,4 +1,4 @@
-.PHONY: install dev build add rebuild-apk init
+.PHONY: install dev build test add rebuild-apk init
 
 # Initialize a new React+TS project (only run once on empty dir)
 init:
@@ -19,8 +19,12 @@ add:
 dev:
 	podman run --rm -it -v "$$(pwd):/app" -w "/app" -p 5173:5173 node:20 npm run dev -- --host
 
-# Build web assets in a container
-build:
+# Run tests in a container
+test:
+	podman run --rm -v "$$(pwd):/app" -w "/app" node:20 npm test
+
+# Build web assets in a container (includes tests)
+build: test
 	podman run --rm -v "$$(pwd):/app" -w "/app" node:20 npm run build
 
 # Capacitor Init (Run once after init)

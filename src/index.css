@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
+  /* Tmavá téma (default) */
   --bg-color: #0f172a;
   --surface-color: #1e293b;
   --surface-color-glass: rgba(30, 41, 59, 0.7);
@@ -11,8 +12,29 @@
   --accent-green: #10b981;
   --accent-red: #ef4444;
   --border-color: #334155;
+  --input-bg: rgba(15, 23, 42, 0.5);
+  --nav-bg: rgba(30, 41, 59, 0.92);
+  --nav-border: rgba(255, 255, 255, 0.1);
   --radius: 16px;
   --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+
+/* Svetlá téma */
+:root[data-theme="light"] {
+  --bg-color: #f1f5f9;
+  --surface-color: #ffffff;
+  --surface-color-glass: rgba(255, 255, 255, 0.85);
+  --primary-color: #6366f1;
+  --primary-hover: #4f46e5;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --accent-green: #059669;
+  --accent-red: #dc2626;
+  --border-color: #e2e8f0;
+  --input-bg: rgba(241, 245, 249, 0.9);
+  --nav-bg: rgba(255, 255, 255, 0.95);
+  --nav-border: rgba(0, 0, 0, 0.08);
+  --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.07), 0 2px 4px -1px rgba(0, 0, 0, 0.04);
 }
 
 body {
@@ -99,13 +121,18 @@ button {
 input,
 select {
   width: 100%;
-  background: rgba(15, 23, 42, 0.5);
+  background: var(--input-bg);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 12px;
-  color: white;
+  color: var(--text-primary);
   font-size: 1rem;
   box-sizing: border-box;
+}
+
+select option {
+  background: var(--surface-color);
+  color: var(--text-primary);
 }
 
 input:focus,

@@ -1,6 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { usePortfolioStats, type AssetStat } from '../hooks/usePortfolioStats';
 import { PriceService } from '../services/PriceService';
+import { useSettings } from '../store/SettingsContext';
+import { useAssetStore } from '../store/AssetContext';
+import { PriceHistoryService, getTimeRangeCutoff } from '../services/PriceHistoryService';
+import { PriceChart, RangeSelector, type TimeRange } from '../components/PriceChart';
+import { CashSection } from '../components/CashSection';
 
 // === Pomocné formátovacie funkcie ===
 // Tieto funkcie zabezpečujú, že čísla sa zobrazia v peknom formáte (s menou, percentami, desatinnými miestami).
@@ -54,9 +59,23 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
     // Použijeme náš custom hook na získanie vypočítaných štatistík
     const { totalValue, totalProfit, totalProfitPercent, assets, loading, refresh } = usePortfolioStats();
     const isProfit = totalProfit >= 0;
+    const { settings } = useSettings();
+    const { transactions } = useAssetStore();
+    const [chartRange, setChartRange] = useState<TimeRange>('1m');
+
+    // === Tab pre Aktíva (Krypto / Akcie) ===
+    const [assetTab, setAssetTab] = useState<'CRYPTO' | 'STOCK'>('CRYPTO');
+    const cryptoAssets = assets.filter(a => a.type === 'CRYPTO');
+    const stockAssets = assets.filter(a => a.type === 'STOCK');
+    const hasCrypto = cryptoAssets.length > 0;
+    const hasStocks = stockAssets.length > 0;
+    const hasBothTypes = hasCrypto && hasStocks;
+    // Ak existuje len jeden typ, zobrazíme ho bez prepínača tabov
+    const activeTabAssets = hasBothTypes
+        ? (assetTab === 'CRYPTO' ? cryptoAssets : stockAssets)
+        : assets;
 
     // === Prepínanie Meny (EUR/USD) ===
-    // Stav pre prepínanie zobrazenia meny a premenná pre kurz.
     const [displayCurrency, setDisplayCurrency] = useState<'EUR' | 'USD'>('EUR');
     const [eurToUsd, setEurToUsd] = useState(1.05); // Default kurz (aktualizuje sa po načítaní)
 
@@ -220,12 +239,83 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
                 </div>
             </div>
 
-            {/* Zoznam Aktív */}
+            {/* Graf Vývoja Portfólia */}
+            {(() => {
+                if (!settings.enablePriceHistory) return null;
+                const cutoff = getTimeRangeCutoff(chartRange);
+                const snapshots = PriceHistoryService.getSnapshots().filter(
+                    s => new Date(s.timestamp) >= cutoff
+                );
+                if (snapshots.length === 0) return null;
+
+                // Held assets: BUY transactions with remainingAmount > 0
+                const heldAssets = transactions.filter(t => t.type === 'BUY' && (t.remainingAmount || 0) > 0);
+
+                const chartData = snapshots.map(snap => {
+                    const portfolioValue = heldAssets.reduce((sum, t) => {
+                        const price = snap.prices[t.assetId];
+                        if (price == null) return sum;
+                        return sum + (t.remainingAmount || 0) * price;
+                    }, 0);
+                    return { x: new Date(snap.timestamp).getTime(), y: portfolioValue };
+                });
+
+                return (
+                    <div className="card" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                            <h3 style={{ margin: 0 }}>Vývoj Portfólia</h3>
+                            <RangeSelector value={chartRange} onChange={setChartRange} />
+                        </div>
+                        <PriceChart data={chartData} />
+                    </div>
+                );
+            })()}
+
+            {/* Zoznam Aktív s tabmi Krypto / Akcie */}
             {assets.length > 0 && (
                 <div className="card">
-                    <h3>Vaše Aktíva</h3>
-                    <div style={{ marginTop: 10 }}>
-                        {assets.map(stat => (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                        <h3 style={{ margin: 0 }}>Vaše Aktíva</h3>
+                        {/* Taby sa zobrazia len ak existujú obidva typy */}
+                        {hasBothTypes && (
+                            <div style={{ display: 'flex', gap: '4px', background: 'rgba(15, 23, 42, 0.5)', borderRadius: '8px', padding: '3px' }}>
+                                <button
+                                    onClick={() => setAssetTab('CRYPTO')}
+                                    style={{
+                                        background: assetTab === 'CRYPTO' ? 'var(--primary-color)' : 'transparent',
+                                        color: assetTab === 'CRYPTO' ? 'white' : '#94a3b8',
+                                        border: 'none',
+                                        padding: '5px 12px',
+                                        borderRadius: '6px',
+                                        fontSize: '0.8rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        transition: 'all 0.2s'
+                                    }}
+                                >
+                                    🪙 Krypto
+                                </button>
+                                <button
+                                    onClick={() => setAssetTab('STOCK')}
+                                    style={{
+                                        background: assetTab === 'STOCK' ? 'var(--primary-color)' : 'transparent',
+                                        color: assetTab === 'STOCK' ? 'white' : '#94a3b8',
+                                        border: 'none',
+                                        padding: '5px 12px',
+                                        borderRadius: '6px',
+                                        fontSize: '0.8rem',
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                        transition: 'all 0.2s'
+                                    }}
+                                >
+                                    📈 Akcie
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                    <div>
+                        {activeTabAssets.map(stat => (
                             <AssetRow key={stat.symbol} stat={stat} onClick={() => onAssetSelect(stat)} />
                         ))}
                     </div>
@@ -237,6 +327,9 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
                     Žiadne aktíva. Pridajte novú transakciu pre začiatok.
                 </div>
             )}
+
+            {/* Hotovostné účty */}
+            <CashSection />
 
 
         </div>
