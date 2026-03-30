@@ -18,12 +18,15 @@ interface CashContextType {
     cashAccounts: CashAccount[];
     // Manuálny vklad
     deposit: (portfolioId: string, currency: string, amount: number, eurEquivalent: number) => void;
+    depositBatch: (items: Array<{ portfolioId: string; currency: string; amount: number; eurEquivalent: number }>) => void;
     // Manuálny výber
     withdraw: (accountId: string, amount: number) => void;
     // Odpočet pri nákupe assetu (portfóliový účet → hlavný)
     deductForBuy: (portfolioId: string, currency: string, amount: number, eurEquivalent: number) => void;
+    deductForBuyBatch: (items: Array<{ portfolioId: string; currency: string; amount: number; eurEquivalent: number }>) => void;
     // Pripísanie pri predaji assetu
     addFromSell: (portfolioId: string, currency: string, amount: number, eurEquivalent: number) => void;
+    addFromSellBatch: (items: Array<{ portfolioId: string; currency: string; amount: number; eurEquivalent: number }>) => void;
     // Pomocné gettery
     getAccountsForPortfolio: (portfolioId: string) => CashAccount[];
     getMainAccounts: () => CashAccount[];
@@ -57,6 +60,41 @@ function spendFromAccount(acc: CashAccount, deductAmount: number): CashAccount {
     };
 }
 
+function deductFromAccounts(
+    accounts: CashAccount[],
+    portfolioId: string,
+    currency: string,
+    amount: number
+): CashAccount[] {
+    let remaining = amount;
+    const updatedAccounts = [...accounts];
+
+    // Krok 1: odpočítaj z portfóliového účtu (ak nie je to samotný hlavný)
+    if (portfolioId !== MAIN_PORTFOLIO_ID) {
+        const idx = updatedAccounts.findIndex(
+            a => a.portfolioId === portfolioId && a.currency === currency
+        );
+        if (idx !== -1 && updatedAccounts[idx].balance > 0) {
+            const deduct = Math.min(updatedAccounts[idx].balance, remaining);
+            updatedAccounts[idx] = spendFromAccount(updatedAccounts[idx], deduct);
+            remaining -= deduct;
+        }
+    }
+
+    // Krok 2: zvyšok odpočítaj z hlavného účtu
+    if (remaining > 0.000001) {
+        const mainIdx = updatedAccounts.findIndex(
+            a => a.portfolioId === MAIN_PORTFOLIO_ID && a.currency === currency
+        );
+        if (mainIdx !== -1 && updatedAccounts[mainIdx].balance > 0) {
+            const deduct = Math.min(updatedAccounts[mainIdx].balance, remaining);
+            updatedAccounts[mainIdx] = spendFromAccount(updatedAccounts[mainIdx], deduct);
+        }
+    }
+
+    return updatedAccounts;
+}
+
 export const CashProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([]);
     const [dataLoaded, setDataLoaded] = useState(false);
@@ -86,6 +124,23 @@ export const CashProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
     };
 
+    const depositBatch = (items: Array<{ portfolioId: string; currency: string; amount: number; eurEquivalent: number }>) => {
+        setCashAccounts(prev => {
+            let accounts = [...prev];
+
+            for (const item of items) {
+                const [acc, nextAccounts] = findOrCreate(accounts, item.portfolioId, item.currency);
+                accounts = nextAccounts.map(a => a.id !== acc.id ? a : {
+                    ...a,
+                    balance: a.balance + item.amount,
+                    eurCostBasis: a.eurCostBasis + item.eurEquivalent
+                });
+            }
+
+            return accounts;
+        });
+    };
+
     // === Výber ===
     const withdraw = (accountId: string, amount: number) => {
         setCashAccounts(prev => prev.map(a => {
@@ -96,34 +151,15 @@ export const CashProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // === Odpočet pri nákupe (portfólio → hlavný) ===
     const deductForBuy = (portfolioId: string, currency: string, amount: number, _eurEquivalent: number) => {
+        setCashAccounts(prev => deductFromAccounts(prev, portfolioId, currency, amount));
+    };
+
+    const deductForBuyBatch = (items: Array<{ portfolioId: string; currency: string; amount: number; eurEquivalent: number }>) => {
         setCashAccounts(prev => {
-            let remaining = amount;
             let accounts = [...prev];
-
-            // Krok 1: odpočítaj z portfóliového účtu (ak nie je to samotný hlavný)
-            if (portfolioId !== MAIN_PORTFOLIO_ID) {
-                const idx = accounts.findIndex(
-                    a => a.portfolioId === portfolioId && a.currency === currency
-                );
-                if (idx !== -1 && accounts[idx].balance > 0) {
-                    const deduct = Math.min(accounts[idx].balance, remaining);
-                    accounts[idx] = spendFromAccount(accounts[idx], deduct);
-                    remaining -= deduct;
-                }
+            for (const item of items) {
+                accounts = deductFromAccounts(accounts, item.portfolioId, item.currency, item.amount);
             }
-
-            // Krok 2: zvyšok odpočítaj z hlavného účtu
-            if (remaining > 0.000001) {
-                const mainIdx = accounts.findIndex(
-                    a => a.portfolioId === MAIN_PORTFOLIO_ID && a.currency === currency
-                );
-                if (mainIdx !== -1 && accounts[mainIdx].balance > 0) {
-                    const deduct = Math.min(accounts[mainIdx].balance, remaining);
-                    accounts[mainIdx] = spendFromAccount(accounts[mainIdx], deduct);
-                }
-                // Ak ani hlavný nemá dostatok, neklesáme pod 0 — ignorujeme zvyšok
-            }
-
             return accounts;
         });
     };
@@ -140,6 +176,23 @@ export const CashProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
     };
 
+    const addFromSellBatch = (items: Array<{ portfolioId: string; currency: string; amount: number; eurEquivalent: number }>) => {
+        setCashAccounts(prev => {
+            let accounts = [...prev];
+
+            for (const item of items) {
+                const [acc, nextAccounts] = findOrCreate(accounts, item.portfolioId, item.currency);
+                accounts = nextAccounts.map(a => a.id !== acc.id ? a : {
+                    ...a,
+                    balance: a.balance + item.amount,
+                    eurCostBasis: a.eurCostBasis + item.eurEquivalent
+                });
+            }
+
+            return accounts;
+        });
+    };
+
     const getAccountsForPortfolio = (portfolioId: string) =>
         cashAccounts.filter(a => a.portfolioId === portfolioId);
 
@@ -153,9 +206,12 @@ export const CashProvider: React.FC<{ children: React.ReactNode }> = ({ children
         <CashContext.Provider value={{
             cashAccounts,
             deposit,
+            depositBatch,
             withdraw,
             deductForBuy,
+            deductForBuyBatch,
             addFromSell,
+            addFromSellBatch,
             getAccountsForPortfolio,
             getMainAccounts,
             getAccount

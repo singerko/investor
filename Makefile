@@ -1,4 +1,4 @@
-.PHONY: install dev build test add rebuild-apk init
+.PHONY: init install add dev test build cap-init cap-sync version rebuild-apk sign install-apk deploy
 
 # Initialize a new React+TS project (only run once on empty dir)
 init:

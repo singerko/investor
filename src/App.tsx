@@ -12,12 +12,15 @@ import { TransactionList } from './components/TransactionList';
 import { AssetDetail } from './components/AssetDetail';
 import { AssetsManager } from './pages/AssetsManager';
 import { Settings } from './pages/Settings';
-import { LayoutDashboard, PlusCircle, History, Database, Settings as SettingsIcon, ChevronDown, Check, Plus, Pencil, Trash2 } from 'lucide-react';
+import { About } from './pages/About';
+import { SplashScreen } from './components/SplashScreen';
+import { LayoutDashboard, PlusCircle, History, Database, Settings as SettingsIcon, Info, ChevronDown, Check, Plus, Pencil, Trash2 } from 'lucide-react';
 import type { AssetStat } from './hooks/usePortfolioStats';
+import { SingerLandLogo } from './components/SingerLandLogo';
 
 type NavigationState =
-  | { type: 'main', tab: 'dashboard' | 'add' | 'history' | 'assets' | 'settings' }
-  | { type: 'asset-detail', stat: AssetStat, previousTab: 'dashboard' | 'add' | 'history' | 'assets' | 'settings' };
+  | { type: 'main', tab: 'dashboard' | 'add' | 'history' | 'assets' | 'settings' | 'info' }
+  | { type: 'asset-detail', stat: AssetStat, previousTab: 'dashboard' | 'add' | 'history' | 'assets' | 'settings' | 'info' };
 
 // === Selektor Portfólia ===
 const PortfolioSelector: React.FC = () => {
@@ -248,7 +251,7 @@ const AppContent: React.FC = () => {
     }
   };
 
-  const handleTabChange = (tab: 'dashboard' | 'add' | 'history' | 'assets' | 'settings') => {
+  const handleTabChange = (tab: 'dashboard' | 'add' | 'history' | 'assets' | 'settings' | 'info') => {
     setNavState({ type: 'main', tab });
   };
 
@@ -280,7 +283,7 @@ const AppContent: React.FC = () => {
       <PriceSamplingMonitor />
       {/* Hlavička Aplikácie */}
       <header style={{ marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h1>Investor</h1>
+        <SingerLandLogo subtitle="investor" size="md" />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <PortfolioSelector />
           <div style={{ fontSize: '0.8rem', opacity: 0.7 }}>v{__APP_VERSION__}</div>
@@ -300,6 +303,7 @@ const AppContent: React.FC = () => {
         )}
         {currentTab === 'assets' && <AssetsManager />}
         {currentTab === 'settings' && <Settings />}
+        {currentTab === 'info' && <About />}
       </main>
 
       <BottomNav tab={currentTab} setTab={handleTabChange} />
@@ -319,15 +323,16 @@ const BottomNav: React.FC<{ tab: string, setTab: (t: any) => void }> = ({ tab, s
     borderTop: '1px solid var(--nav-border)',
     display: 'flex',
     justifyContent: 'space-around',
-    padding: '12px 0',
-    paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+    padding: '10px 0',
+    paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
     zIndex: 100
   }}>
-    <NavButton icon={<LayoutDashboard size={22} />} label="Domov"    active={tab === 'dashboard'} onClick={() => setTab('dashboard')} />
-    <NavButton icon={<Database size={22} />}        label="Aktíva"   active={tab === 'assets'}    onClick={() => setTab('assets')} />
-    <NavButton icon={<PlusCircle size={22} />}      label="Pridať"   active={tab === 'add'}       onClick={() => setTab('add')} />
-    <NavButton icon={<History size={22} />}         label="História" active={tab === 'history'}   onClick={() => setTab('history')} />
-    <NavButton icon={<SettingsIcon size={22} />}    label="Nastavenia" active={tab === 'settings'} onClick={() => setTab('settings')} />
+    <NavButton icon={<LayoutDashboard size={20} />} label="Domov"   active={tab === 'dashboard'} onClick={() => setTab('dashboard')} />
+    <NavButton icon={<Database size={20} />}        label="Aktíva"  active={tab === 'assets'}    onClick={() => setTab('assets')} />
+    <NavButton icon={<PlusCircle size={20} />}      label="Pridať"  active={tab === 'add'}       onClick={() => setTab('add')} />
+    <NavButton icon={<History size={20} />}         label="História" active={tab === 'history'}  onClick={() => setTab('history')} />
+    <NavButton icon={<SettingsIcon size={20} />}    label="Nastav." active={tab === 'settings'}  onClick={() => setTab('settings')} />
+    <NavButton icon={<Info size={20} />}            label="Info"    active={tab === 'info'}      onClick={() => setTab('info')} />
   </nav>
 );
 
@@ -342,10 +347,13 @@ const NavButton: React.FC<{ icon: React.ReactNode, label: string, active: boolea
 };
 
 export default function App() {
+  const [splashDone, setSplashDone] = useState(false);
+
   return (
     <SettingsProvider>
       <AssetProvider>
         <CashProvider>
+          {!splashDone && <SplashScreen onDone={() => setSplashDone(true)} />}
           <AppContent />
         </CashProvider>
       </AssetProvider>

@@ -52,6 +52,54 @@ Mobilná aplikácia na sledovanie investičného portfólia (Krypto & Akcie), po
 | :---: | :---: | :---: |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Assets](docs/screenshots/assets.png) | ![Add Transaction](docs/screenshots/add_transaction.png) |
 
+### Prehľad portfólia
+
+Domovská obrazovka zobrazuje celkovú hodnotu portfólia (aktíva + hotovosť), zisk na aktívach a percentuálnu návratnosť. Graf **Vývoj Portfólia** zachytáva historický priebeh hodnoty v časových oknách 7D / 1M / 3M / 1R / Max — dáta pochádzajú zo snímok cien ukladaných 2× denne (9:00 a 21:00). Snímku možno vyvolať aj ručne potiahnutím obrazovky nahor (pull-to-refresh). Pod grafom je zoznam všetkých aktív rozdelených na Krypto a Akcie.
+
+![Prehľad portfólia](docs/screenshots/prehled_portfolia.png)
+
+### Pridanie nového aktíva
+
+Pred prvým nákupom je potrebné aktívum zaregistrovať v zozname sledovaných aktív. Pri type **Akcia (Stock)** stačí zadať ISIN — aplikácia automaticky dohľadá Yahoo Finance ticker, symbol aj názov spoločnosti. Zdroj ceny sa nastaví na Yahoo Finance. Yahoo ticker možno doplniť aj ručne pre prípad, že automatické dohľadanie zlyhá (napr. amsterdamská burza: `IWDA.AS`). Pre kryptomeny sa používa CoinGecko ID.
+
+![Pridanie nového aktíva](docs/screenshots/pridanie_aktiva.png)
+
+### Nákup s rozdelením do viacerých portfólií
+
+Pri zadávaní nákupu možno jedným krokom rozdeliť nakúpené kusy medzi viaceré portfóliá. V sekcii **Rozdelenie** sa zadá počet kusov pre každé portfólio — zvyšok sa automaticky pripíše aktívnemu portfóliu (zobrazené ako *zostatok*). Aplikácia priebežne sleduje, či súčet zodpovedá celkovému množstvu. Voliteľný checkbox **Odpočítať z hotovosti** určuje, či sa nákup prejaví aj na hotovostných účtoch príslušných portfólií.
+
+![Nákup s rozdelením do portfólií](docs/screenshots/nakup_rozdelenie.png)
+
+### Zadanie prijatej dividendy
+
+V záložke **Pridať** možno okrem nákupu a predaja zaúčtovať aj prijatú dividendu. Stačí vybrať aktívum, zadať celkovú sumu a menu. Ak dané aktívum vlastní viacero portfólií, aplikácia automaticky rozdelí dividendu medzi ne proporcionálne podľa počtu držaných kusov — každé portfólio tak dostane presnú časť dividendy pripísanú na svoj hotovostný účet.
+
+![Zadanie dividendy](docs/screenshots/dividenda.png)
+
+### História transakcií
+
+Záložka **História** zobrazuje kompletný zoznam všetkých nákupov a predajov naprieč portfóliom — zoradených od najnovších. Pri každej transakcii je vidieť symbol, dátum, sumu v pôvodnej mene aj prepočet do hlavnej meny, zostatok pozície a čas strávený v pozícii (**V pozícii**).
+
+![História transakcií](docs/screenshots/historia.png)
+
+### Detail akcie / ETF a časový test
+
+Na detaile každého aktíva je vidieť aktuálnu hodnotu, priemernú nákupnú cenu, zisk/stratu a graf vývoja ceny. Sekcia **História Transakcií** zobrazuje jednotlivé nákupy vrátane informácie **V pozícii** — teda ako dlho sa daná pozícia drží. Táto hodnota sa porovnáva s nakonfigurovanou minimálnou dobou držania (časový test) — splnené pozície sú zvýraznené zelenou.
+
+![Detail akcie a časový test](docs/screenshots/detail_akcie.png)
+
+### Konfigurácia aplikácie
+
+V sekcii **Nastavenia** možno prispôsobiť vzhľad (tmavý/svetlý režim), nakonfigurovať automatické snímanie historických cien (2× denne o 9:00 a 21:00) a nastaviť hlavnú menu pre hotovostné účty vrátane kurzov ostatných mien.
+
+![Nastavenia](docs/screenshots/nastavenia.png)
+
+### Správa a prepínanie portfólií
+
+Portfóliá sa vytvárajú a prepínajú priamo z hlavičky aplikácie. Kliknutím na názov aktívneho portfólia sa otvorí zoznam všetkých portfólií — tu možno vybrať iné portfólio, existujúce premenovať alebo zmazať, prípadne vytvoriť nové tlačidlom **+ Nové portfólio**.
+
+![Správa portfólií](docs/screenshots/portfolia.png)
+
 ## 🛠️ Technológie
 
 *   **Frontend:** React 19, TypeScript, Vite
@@ -116,7 +164,7 @@ Tento projekt využíva `Makefile` a `Podman` pre izolované vývojové prostred
 
 ## 📝 Licencia
 
-Tento projekt je **Open Source** pod licenciou **Apache 2.0**.
+Tento projekt je **Open Source** pod licenciou **MIT**.
 
 > 🤖 **Poznámka:** Tento kód bol vygenerovaný a asistovaný umelou inteligenciou (Google DeepMind).
 
