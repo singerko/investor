@@ -52,6 +52,54 @@ Mobile application for tracking investment portfolios (Crypto & Stocks), built o
 | :---: | :---: | :---: |
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Assets](docs/screenshots/assets.png) | ![Add Transaction](docs/screenshots/add_transaction.png) |
 
+### Portfolio Overview
+
+The home screen displays the total portfolio value (assets + cash), profit on assets and percentage return. The **Portfolio Development** chart captures the historical value over time windows 7D / 1M / 3M / 1Y / Max — data comes from price snapshots saved twice daily (9:00 and 21:00). A snapshot can also be triggered manually by pulling the screen upward (pull-to-refresh). Below the chart is a list of all assets split into Crypto and Stocks.
+
+<img src="docs/screenshots/prehled_portfolia.png" width="280" alt="Portfolio Overview">
+
+### Adding a New Asset
+
+Before the first purchase, the asset must be registered in the tracked assets list. For type **Stock**, simply enter the ISIN — the app automatically looks up the Yahoo Finance ticker, symbol and company name. The price source is set to Yahoo Finance. The Yahoo ticker can also be filled in manually if automatic lookup fails (e.g. Amsterdam exchange: `IWDA.AS`). For cryptocurrencies, the CoinGecko ID is used.
+
+<img src="docs/screenshots/pridanie_aktiva.png" width="280" alt="Adding a New Asset">
+
+### Purchase with Split Across Multiple Portfolios
+
+When entering a purchase, you can split the bought units across multiple portfolios in one step. In the **Split** section, enter the number of units for each portfolio — the remainder is automatically assigned to the active portfolio (shown as *remainder*). The app continuously checks that the sum matches the total quantity. The optional **Deduct from Cash** checkbox determines whether the purchase also affects the cash accounts of the respective portfolios.
+
+<img src="docs/screenshots/nakup_rozdelenie.png" width="280" alt="Purchase Split Across Portfolios">
+
+### Recording a Received Dividend
+
+In the **Add** tab, in addition to buys and sells, you can also record a received dividend. Simply select the asset, enter the total amount and currency. If the asset is held across multiple portfolios, the app automatically distributes the dividend proportionally based on the number of units held — each portfolio receives its exact share credited to its cash account.
+
+<img src="docs/screenshots/dividenda.png" width="280" alt="Recording a Dividend">
+
+### Transaction History
+
+The **History** tab displays a complete list of all purchases and sales across the portfolio — sorted from newest. Each transaction shows the symbol, date, amount in the original currency and conversion to the main currency, remaining position and time held (**In position**).
+
+<img src="docs/screenshots/historia.png" width="280" alt="Transaction History">
+
+### Stock / ETF Detail and Holding Period Test
+
+The detail view of each asset shows the current value, average purchase price, profit/loss and price development chart. The **Transaction History** section displays individual purchases including the **In position** information — i.e. how long that position has been held. This value is compared against the configured minimum holding period (holding period test) — positions that have passed are highlighted in green.
+
+<img src="docs/screenshots/detail_akcie.png" width="280" alt="Stock Detail and Holding Period Test">
+
+### App Configuration
+
+In the **Settings** section you can customise the appearance (dark/light mode), configure automatic historical price snapshots (2× daily at 9:00 and 21:00) and set the main currency for cash accounts including exchange rates for other currencies.
+
+<img src="docs/screenshots/nastavenia.png" width="280" alt="Settings">
+
+### Managing and Switching Portfolios
+
+Portfolios are created and switched directly from the app header. Clicking on the active portfolio name opens a list of all portfolios — here you can select a different portfolio, rename or delete existing ones, or create a new one with the **+ New Portfolio** button.
+
+<img src="docs/screenshots/portfolia.png" width="280" alt="Portfolio Management">
+
 ## 🛠️ Technologies
 
 *   **Frontend:** React 19, TypeScript, Vite
