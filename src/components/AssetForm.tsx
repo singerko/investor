@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AssetType, PriceProvider } from '../store/AssetContext';
+import { PriceService } from '../services/PriceService';
 
 // === Props Interface ===
 // Definuje, aké dáta musí rodičovský komponent poslať tomuto formuláru.
@@ -16,7 +17,7 @@ interface AssetFormProps {
             isin?: string;
             yahooSymbol?: string;
         };
-    }) => void;
+    }) => void | Promise<void>;
     onCancel: () => void;
     initialData?: {
         symbol: string;
@@ -50,6 +51,9 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
     const [manualPrice, setManualPrice] = useState(initialData?.priceSource.manualPrice?.toString() || '');
     const [isin, setIsin] = useState(initialData?.priceSource.isin || '');
     const [yahooSymbol, setYahooSymbol] = useState(initialData?.priceSource.yahooSymbol || '');
+    const [isLookupLoading, setIsLookupLoading] = useState(false);
+    const [lookupMessage, setLookupMessage] = useState<string | null>(null);
+    const lastLookupIsinRef = useRef<string>('');
 
     // Pri zmene typu aktíva automaticky prepneme vhodný provider
     const handleTypeChange = (newType: AssetType) => {
@@ -62,11 +66,11 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
     };
 
     // === Odoslanie Formulára ===
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
         // Vytvoríme objekt s dátami a pošleme ho rodičovi cez 'onSubmit' callback.
-        onSubmit({
+        await onSubmit({
             symbol: symbol.toUpperCase(),
             name,
             type,
@@ -80,10 +84,91 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
         });
     };
 
+    const maybeAutofillFromIsin = async (rawIsin: string) => {
+        const normalizedIsin = rawIsin.trim().toUpperCase();
+        if (type !== 'STOCK' || provider !== 'YAHOO' || normalizedIsin.length !== 12) return;
+        if (lastLookupIsinRef.current === normalizedIsin) return;
+        if (symbol.trim() && name.trim() && yahooSymbol.trim()) return;
+
+        setIsLookupLoading(true);
+        setLookupMessage(null);
+        try {
+            const resolved = await PriceService.lookupStockByISIN(normalizedIsin);
+            lastLookupIsinRef.current = normalizedIsin;
+            if (!resolved) {
+                setLookupMessage('ISIN sa nepodarilo dohľadať.');
+                return;
+            }
+
+            if (!symbol.trim()) setSymbol(resolved.symbol);
+            if (!name.trim()) setName(resolved.name);
+            if (!yahooSymbol.trim()) setYahooSymbol(resolved.yahooSymbol);
+            setLookupMessage(`Doplnené z ISIN: ${resolved.yahooSymbol}`);
+        } catch {
+            setLookupMessage('ISIN lookup zlyhal.');
+        } finally {
+            setIsLookupLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (type !== 'STOCK') {
+            setLookupMessage(null);
+            return;
+        }
+
+        const normalizedIsin = isin.trim().toUpperCase();
+        if (normalizedIsin.length !== 12) {
+            setLookupMessage(null);
+            lastLookupIsinRef.current = '';
+            return;
+        }
+
+        const timer = window.setTimeout(() => {
+            maybeAutofillFromIsin(normalizedIsin);
+        }, 350);
+
+        return () => window.clearTimeout(timer);
+    }, [isin, type, provider]);
+
     return (
         <div className="card">
             <h3>{initialData ? 'Upraviť Aktívum' : 'Pridať Nové Aktívum'}</h3>
             <form onSubmit={handleSubmit}>
+                {/* Typ Aktíva */}
+                <div className="input-group">
+                    <label>Typ *</label>
+                    <select value={type} onChange={e => handleTypeChange(e.target.value as AssetType)}>
+                        <option value="CRYPTO">Kryptomena (Cryptocurrency)</option>
+                        <option value="STOCK">Akcia (Stock)</option>
+                    </select>
+                </div>
+
+                {/* ISIN a Yahoo Ticker pre akcie */}
+                {type === 'STOCK' && (
+                    <>
+                        <div className="input-group">
+                            <label>ISIN {provider === 'YAHOO' ? '*' : '(Voliteľné)'}</label>
+                            <input
+                                type="text"
+                                value={isin}
+                                onChange={e => setIsin(e.target.value.toUpperCase())}
+                                onBlur={e => { void maybeAutofillFromIsin(e.target.value); }}
+                                placeholder="napr. IE00B1TXK627"
+                                required={provider === 'YAHOO'}
+                            />
+                            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
+                                Zadajte ISIN a formulár doplní ticker, symbol aj názov.
+                            </div>
+                            {(isLookupLoading || lookupMessage) && (
+                                <div style={{ fontSize: '0.75rem', color: isLookupLoading ? 'var(--text-secondary)' : '#64748b', marginTop: 4 }}>
+                                    {isLookupLoading ? 'Dohľadávam údaje podľa ISIN...' : lookupMessage}
+                                </div>
+                            )}
+                        </div>
+                    </>
+                )}
+
                 {/* Symbol */}
                 <div className="input-group">
                     <label>Symbol *</label>
@@ -109,15 +194,6 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
                     />
                 </div>
 
-                {/* Typ Aktíva */}
-                <div className="input-group">
-                    <label>Typ *</label>
-                    <select value={type} onChange={e => handleTypeChange(e.target.value as AssetType)}>
-                        <option value="CRYPTO">Kryptomena (Cryptocurrency)</option>
-                        <option value="STOCK">Akcia (Stock)</option>
-                    </select>
-                </div>
-
                 {/* Zdroj Ceny */}
                 <div className="input-group">
                     <label>Zdroj Ceny *</label>
@@ -129,21 +205,9 @@ export const AssetForm: React.FC<AssetFormProps> = ({ onSubmit, onCancel, initia
                     </select>
                 </div>
 
-                {/* ISIN a Yahoo Ticker pre akcie */}
+                {/* Yahoo Ticker pre akcie */}
                 {type === 'STOCK' && (
                     <>
-                        <div className="input-group">
-                            <label>ISIN (Voliteľné)</label>
-                            <input
-                                type="text"
-                                value={isin}
-                                onChange={e => setIsin(e.target.value)}
-                                placeholder="napr. IE00B1TXK627"
-                            />
-                            <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
-                                Medzinárodné identifikačné číslo cenného papiera (12 znakov).
-                            </div>
-                        </div>
                         {provider === 'YAHOO' && (
                             <div className="input-group">
                                 <label>Yahoo Finance Ticker (Voliteľné)</label>

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 
 // === Dátové typy ===
-export type TransactionType = 'BUY' | 'SELL';
+export type TransactionType = 'BUY' | 'SELL' | 'DIVIDEND';
 export type AssetType = 'CRYPTO' | 'STOCK';
 export type PriceProvider = 'COINGECKO' | 'CRYPTOCOMPARE' | 'MANUAL' | 'YAHOO';
 
@@ -82,6 +82,17 @@ interface AssetContextType {
     // Tieto funkcie pracujú naprieč všetkými portfóliami (pre interné použitie)
     getAssetById: (id: string) => AssetDefinition | undefined;
     getAssetBySymbol: (symbol: string) => AssetDefinition | undefined;
+    // Vráti počet držaných kusov daného aktíva rozdelený podľa portfólia (pre dividendy)
+    getHoldingsByAsset: (assetSymbol: string) => Record<string, number>;
+    // Uloží DIVIDEND transakcie pre každé portfólio podľa rozdelenia
+    addDividendTransactions: (
+        assetSymbol: string,
+        holdings: Record<string, number>,
+        dividendPerShare: number,
+        currency: string,
+        eurRate: number,
+        date: string
+    ) => void;
 }
 
 const AssetContext = createContext<AssetContextType | undefined>(undefined);
@@ -421,6 +432,52 @@ export const AssetProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const getAssetBySymbol = (symbol: string) =>
         assets.find(a => a.symbol.toUpperCase() === symbol.toUpperCase());
 
+    // Vráti, koľko kusov symbolu drží každé portfólio (podľa BUY.remainingAmount)
+    const getHoldingsByAsset = (assetSymbol: string): Record<string, number> => {
+        const result: Record<string, number> = {};
+        for (const tx of allTransactions) {
+            if (tx.assetSymbol !== assetSymbol || tx.type !== 'BUY') continue;
+            const remaining = tx.remainingAmount ?? tx.amount;
+            if (remaining <= 0) continue;
+            const asset = allAssets.find(a => a.id === tx.assetId);
+            if (!asset) continue;
+            result[asset.portfolioId] = (result[asset.portfolioId] || 0) + remaining;
+        }
+        return result;
+    };
+
+    // Uloží DIVIDEND transakcie pre všetky portfóliá (jedno za portfólio)
+    const addDividendTransactions = (
+        assetSymbol: string,
+        holdings: Record<string, number>,
+        dividendPerShare: number,
+        currency: string,
+        eurRate: number,
+        date: string
+    ) => {
+        const newTxs: Transaction[] = [];
+        for (const [portfolioId, held] of Object.entries(holdings)) {
+            if (held <= 0) continue;
+            const asset = allAssets.find(a => a.portfolioId === portfolioId && a.symbol === assetSymbol);
+            if (!asset) continue;
+            newTxs.push({
+                id: crypto.randomUUID(),
+                type: 'DIVIDEND',
+                assetId: asset.id,
+                assetSymbol,
+                amount: held,
+                originalCurrency: currency,
+                originalPricePerUnit: dividendPerShare,
+                exchangeRateToEUR: eurRate,
+                eurPricePerUnit: dividendPerShare * eurRate,
+                date,
+                originalAmount: held,
+                remainingAmount: 0,
+            });
+        }
+        setAllTransactions(prev => [...prev, ...newTxs]);
+    };
+
     return (
         <AssetContext.Provider value={{
             transactions,
@@ -439,7 +496,9 @@ export const AssetProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             updateAsset,
             deleteAsset,
             getAssetById,
-            getAssetBySymbol
+            getAssetBySymbol,
+            getHoldingsByAsset,
+            addDividendTransactions
         }}>
             {children}
         </AssetContext.Provider>

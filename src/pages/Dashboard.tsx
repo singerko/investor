@@ -3,9 +3,11 @@ import { usePortfolioStats, type AssetStat } from '../hooks/usePortfolioStats';
 import { PriceService } from '../services/PriceService';
 import { useSettings } from '../store/SettingsContext';
 import { useAssetStore } from '../store/AssetContext';
+import { MAIN_PORTFOLIO_ID, useCash } from '../store/CashContext';
 import { PriceHistoryService, getTimeRangeCutoff } from '../services/PriceHistoryService';
 import { PriceChart, RangeSelector, type TimeRange } from '../components/PriceChart';
 import { CashSection } from '../components/CashSection';
+import { AlertTriangle } from 'lucide-react';
 
 // === Pomocné formátovacie funkcie ===
 // Tieto funkcie zabezpečujú, že čísla sa zobrazia v peknom formáte (s menou, percentami, desatinnými miestami).
@@ -20,6 +22,10 @@ const AssetRow: React.FC<{ stat: AssetStat, onClick: () => void }> = ({ stat, on
     const isProfit = stat.profit >= 0;
     // Podmienené štýlovanie: Zelená pre zisk, červená pre stratu
     const colorClass = isProfit ? 'text-green' : 'text-red';
+    const showPriceWarning = stat.priceStatus !== 'fresh';
+    const warningTitle = stat.priceStatus === 'estimated'
+        ? 'Používam odhad podľa priemernej nákupnej ceny.'
+        : 'Používam poslednú známu cenu.';
 
     return (
         <div onClick={onClick} style={{
@@ -46,8 +52,13 @@ const AssetRow: React.FC<{ stat: AssetStat, onClick: () => void }> = ({ stat, on
                 <div className={colorClass} style={{ fontSize: '0.85rem' }}>
                     {isProfit ? '+' : ''}{formatEUR(stat.profit)} ({isProfit ? '+' : ''}{formatPercent(stat.profitPercent)})
                 </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                    Cena: {formatEUR(stat.currentPrice)}
+                <div style={{ fontSize: '0.75rem', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+                    <span>Cena: {formatEUR(stat.currentPrice)}</span>
+                    {showPriceWarning && (
+                        <span title={warningTitle} style={{ display: 'inline-flex', alignItems: 'center', color: '#f59e0b' }}>
+                            <AlertTriangle size={12} />
+                        </span>
+                    )}
                 </div>
             </div>
         </div>
@@ -57,27 +68,29 @@ const AssetRow: React.FC<{ stat: AssetStat, onClick: () => void }> = ({ stat, on
 // === Hlavný Komponent: Dashboard ===
 export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> = ({ onAssetSelect }) => {
     // Použijeme náš custom hook na získanie vypočítaných štatistík
-    const { totalValue, totalProfit, totalProfitPercent, assets, loading, refresh } = usePortfolioStats();
+    const { totalValue, totalProfit, totalProfitPercent, assets: assetStats, loading, refresh } = usePortfolioStats();
     const isProfit = totalProfit >= 0;
     const { settings } = useSettings();
-    const { transactions } = useAssetStore();
+    const { transactions, selectedPortfolioId, assets: assetDefinitions } = useAssetStore();
+    const { cashAccounts } = useCash();
     const [chartRange, setChartRange] = useState<TimeRange>('1m');
 
     // === Tab pre Aktíva (Krypto / Akcie) ===
     const [assetTab, setAssetTab] = useState<'CRYPTO' | 'STOCK'>('CRYPTO');
-    const cryptoAssets = assets.filter(a => a.type === 'CRYPTO');
-    const stockAssets = assets.filter(a => a.type === 'STOCK');
+    const cryptoAssets = assetStats.filter(a => a.type === 'CRYPTO');
+    const stockAssets = assetStats.filter(a => a.type === 'STOCK');
     const hasCrypto = cryptoAssets.length > 0;
     const hasStocks = stockAssets.length > 0;
     const hasBothTypes = hasCrypto && hasStocks;
     // Ak existuje len jeden typ, zobrazíme ho bez prepínača tabov
     const activeTabAssets = hasBothTypes
         ? (assetTab === 'CRYPTO' ? cryptoAssets : stockAssets)
-        : assets;
+        : assetStats;
 
     // === Prepínanie Meny (EUR/USD) ===
     const [displayCurrency, setDisplayCurrency] = useState<'EUR' | 'USD'>('EUR');
     const [eurToUsd, setEurToUsd] = useState(1.05); // Default kurz (aktualizuje sa po načítaní)
+    const [cashToEurRates, setCashToEurRates] = useState<Record<string, number>>({ EUR: 1 });
 
     // Načítanie aktuálneho kurzu EUR/USD pri štarte
     React.useEffect(() => {
@@ -85,6 +98,26 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
             setEurToUsd(rate);
         });
     }, []);
+
+    React.useEffect(() => {
+        const relevantAccounts = cashAccounts.filter(account =>
+            account.portfolioId === selectedPortfolioId || account.portfolioId === MAIN_PORTFOLIO_ID
+        );
+        const currencies = [...new Set(relevantAccounts.map(account => account.currency).filter(currency => currency !== 'EUR'))];
+
+        if (currencies.length === 0) {
+            setCashToEurRates({ EUR: 1 });
+            return;
+        }
+
+        PriceService.getExchangeRates('EUR', currencies).then(results => {
+            const nextRates: Record<string, number> = { EUR: 1 };
+            for (const currency of currencies) {
+                nextRates[currency] = results[currency] ?? 0;
+            }
+            setCashToEurRates(nextRates);
+        });
+    }, [cashAccounts, selectedPortfolioId]);
 
     // === Logika: Pull-to-Refresh (Potiahni pre obnovenie) ===
     // Umožňuje používateľovi potiahnuť obrazovku dole na mobilnom zariadení pre manuálne obnovenie cien.
@@ -124,7 +157,13 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
     };
 
     // Prepočet hodnôt na základe vybranej meny
-    const displayValue = displayCurrency === 'USD' ? totalValue * eurToUsd : totalValue;
+    const cashValueEur = cashAccounts
+        .filter(account => account.portfolioId === selectedPortfolioId || account.portfolioId === MAIN_PORTFOLIO_ID)
+        .reduce((sum, account) => sum + account.balance * (cashToEurRates[account.currency] ?? 0), 0);
+    const grandTotalEur = totalValue + cashValueEur;
+    const displayAssetValue = displayCurrency === 'USD' ? totalValue * eurToUsd : totalValue;
+    const displayCashValue = displayCurrency === 'USD' ? cashValueEur * eurToUsd : cashValueEur;
+    const displayValue = displayCurrency === 'USD' ? grandTotalEur * eurToUsd : grandTotalEur;
     const displayProfit = displayCurrency === 'USD' ? totalProfit * eurToUsd : totalProfit;
     const formatCurrency = displayCurrency === 'USD' ? formatUSD : formatEUR;
 
@@ -223,15 +262,44 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
                     {formatCurrency(displayValue)}
                 </div>
 
+                <div style={{
+                    marginTop: 16,
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 12,
+                    padding: '12px 0',
+                    borderTop: '1px solid rgba(255,255,255,0.06)',
+                    borderBottom: '1px solid rgba(255,255,255,0.06)'
+                }}>
+                    <div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Aktíva</div>
+                        <div style={{ fontWeight: 700, fontSize: '1rem', marginTop: 4 }}>
+                            {formatCurrency(displayAssetValue)}
+                        </div>
+                    </div>
+                    <div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Hotovosť</div>
+                        <div style={{ fontWeight: 700, fontSize: '1rem', marginTop: 4 }}>
+                            {formatCurrency(displayCashValue)}
+                        </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                        <div style={{ color: '#94a3b8', fontSize: '0.78rem' }}>Spolu</div>
+                        <div style={{ fontWeight: 700, fontSize: '1rem', marginTop: 4 }}>
+                            {formatCurrency(displayValue)}
+                        </div>
+                    </div>
+                </div>
+
                 <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between' }}>
                     <div>
-                        <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Celkový Zisk</div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Zisk na Aktívach</div>
                         <div className={isProfit ? 'text-green' : 'text-red'} style={{ fontWeight: 600, fontSize: '1.1rem' }}>
                             {isProfit ? '+' : ''}{formatCurrency(displayProfit)}
                         </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                        <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Návratnosť</div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Návratnosť Aktív</div>
                         <div className={isProfit ? 'text-green' : 'text-red'} style={{ fontWeight: 600, fontSize: '1.1rem' }}>
                             {isProfit ? '+' : ''}{formatPercent(totalProfitPercent)}
                         </div>
@@ -246,22 +314,37 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
                 const snapshots = PriceHistoryService.getSnapshots().filter(
                     s => new Date(s.timestamp) >= cutoff
                 );
-                if (snapshots.length === 0) return null;
 
                 // Held assets: BUY transactions with remainingAmount > 0
                 const heldAssets = transactions.filter(t => t.type === 'BUY' && (t.remainingAmount || 0) > 0);
 
-                const chartData = snapshots.map(snap => {
-                    const portfolioValue = heldAssets.reduce((sum, t) => {
-                        const price = snap.prices[t.assetId];
-                        if (price == null) return sum;
-                        return sum + (t.remainingAmount || 0) * price;
-                    }, 0);
-                    return { x: new Date(snap.timestamp).getTime(), y: portfolioValue };
-                });
+                const chartData = snapshots
+                    .map(snap => {
+                        const portfolioValue = heldAssets.reduce((sum, t) => {
+                            const asset = assetDefinitions.find(a => a.id === t.assetId);
+                            if (!asset) return sum;
+                            const price = PriceHistoryService.getSnapshotPrice(snap, asset);
+                            if (price == null) return sum;
+                            return sum + (t.remainingAmount || 0) * price;
+                        }, 0);
+                        return { x: new Date(snap.timestamp).getTime(), y: portfolioValue };
+                    })
+                    // Vynechaj snímky s nulovou hodnotou (napr. API zlyhalo pri štarte)
+                    .filter(d => d.y > 0);
+
+                // Pridaj aktuálnu živú hodnotu ako posledný bod — premostí medzeru pred nasledujúcou snímkou
+                if (totalValue > 0) {
+                    const now = Date.now();
+                    const lastX = chartData.length > 0 ? chartData[chartData.length - 1].x : 0;
+                    if (now - lastX > 60_000) {
+                        chartData.push({ x: now, y: totalValue });
+                    }
+                }
+
+                if (chartData.length === 0) return null;
 
                 return (
-                    <div className="card" style={{ marginBottom: 0 }}>
+                    <div className="card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                             <h3 style={{ margin: 0 }}>Vývoj Portfólia</h3>
                             <RangeSelector value={chartRange} onChange={setChartRange} />
@@ -272,7 +355,7 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
             })()}
 
             {/* Zoznam Aktív s tabmi Krypto / Akcie */}
-            {assets.length > 0 && (
+            {assetStats.length > 0 && (
                 <div className="card">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                         <h3 style={{ margin: 0 }}>Vaše Aktíva</h3>
@@ -322,7 +405,7 @@ export const Dashboard: React.FC<{ onAssetSelect: (stat: AssetStat) => void }> =
                 </div>
             )}
 
-            {assets.length === 0 && (
+            {assetStats.length === 0 && (
                 <div style={{ textAlign: 'center', padding: 40, opacity: 0.6 }}>
                     Žiadne aktíva. Pridajte novú transakciu pre začiatok.
                 </div>

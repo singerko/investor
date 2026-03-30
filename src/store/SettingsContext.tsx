@@ -7,6 +7,7 @@ export interface Settings {
     timeTestDaysCrypto: number; // Minimálna doba držania pre krypto (dni)
     enablePriceHistory: boolean;
     mainCurrency: string;       // Hlavná mena pre výpočet P&L hotovostných účtov
+    cashCurrencies: string[];   // Zoznam mien dostupných pre hotovostné účty
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -15,6 +16,7 @@ const DEFAULT_SETTINGS: Settings = {
     timeTestDaysCrypto: 365,
     enablePriceHistory: false,
     mainCurrency: 'EUR',
+    cashCurrencies: ['EUR', 'USD', 'CZK', 'GBP', 'CHF'],
 };
 
 interface SettingsContextType {

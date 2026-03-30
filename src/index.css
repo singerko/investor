@@ -1,8 +1,26 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
+@font-face {
+  font-family: 'Syne';
+  src: url('/fonts/syne_regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Syne';
+  src: url('/fonts/syne_extrabold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   /* Tmavá téma (default) */
   --bg-color: #0f172a;
+  --brand-singer: #f0f0ee;
+  --brand-land: #6bb800;
   --surface-color: #1e293b;
   --surface-color-glass: rgba(30, 41, 59, 0.7);
   --primary-color: #6366f1;
@@ -22,6 +40,8 @@
 /* Svetlá téma */
 :root[data-theme="light"] {
   --bg-color: #f1f5f9;
+  --brand-singer: #1a1a18;
+  --brand-land: #4a8200;
   --surface-color: #ffffff;
   --surface-color-glass: rgba(255, 255, 255, 0.85);
   --primary-color: #6366f1;

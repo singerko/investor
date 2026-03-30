@@ -1,10 +1,11 @@
 import { PriceService } from './PriceService';
 import type { AssetDefinition } from '../store/AssetContext';
+import { getAssetPriceStorageKeys } from '../utils/lastKnownPrices';
 
 export interface PriceSnapshot {
     id: string;
     timestamp: string; // ISO datetime
-    prices: Record<string, number>; // assetId -> EUR price
+    prices: Record<string, number>; // assetId/logicalKey -> EUR price
 }
 
 export type TimeRange = '7d' | '1m' | '3m' | '1y' | 'all';
@@ -102,8 +103,26 @@ export const PriceHistoryService = {
         return result;
     },
 
+    getSnapshotPrice(snapshot: PriceSnapshot, asset: AssetDefinition): number | null {
+        for (const key of getAssetPriceStorageKeys(asset)) {
+            const price = snapshot.prices[key];
+            if (typeof price === 'number' && price > 0) {
+                return price;
+            }
+        }
+        return null;
+    },
+
     async captureNow(assets: AssetDefinition[]): Promise<PriceSnapshot> {
-        const prices = await PriceService.getMultiplePricesInEUR(assets);
+        const rawPrices = await PriceService.getMultiplePricesInEUR(assets);
+        const prices: Record<string, number> = {};
+        for (const asset of assets) {
+            const price = rawPrices[asset.id];
+            if (!(price > 0)) continue;
+            for (const key of getAssetPriceStorageKeys(asset)) {
+                prices[key] = price;
+            }
+        }
         const snapshot: PriceSnapshot = {
             id: `snap_${Date.now()}`,
             timestamp: new Date().toISOString(),

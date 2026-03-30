@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { useAssetStore, type AssetDefinition } from '../store/AssetContext';
 import { useCash } from '../store/CashContext';
+import { useSettings } from '../store/SettingsContext';
 import { PriceService } from '../services/PriceService';
+import { getPreferredTransactionCurrency, getSelectableCurrencies } from '../utils/currencyOptions';
 import { Search, X, Scissors } from 'lucide-react';
 
 // === Asset Picker ===
@@ -83,10 +85,11 @@ const AssetPicker: React.FC<{
 
 // === Hlavný Formulár ===
 export const AddTransactionForm: React.FC = () => {
-    const { addTransaction, addSplitTransactions, assets, portfolios, selectedPortfolioId } = useAssetStore();
-    const { deductForBuy, addFromSell } = useCash();
+    const { addTransaction, addSplitTransactions, assets, portfolios, selectedPortfolioId, getHoldingsByAsset, addDividendTransactions } = useAssetStore();
+    const { deductForBuy, deductForBuyBatch, addFromSell, addFromSellBatch } = useCash();
+    const { settings } = useSettings();
 
-    const [type, setType] = useState<'BUY' | 'SELL'>('BUY');
+    const [type, setType] = useState<'BUY' | 'SELL' | 'DIVIDEND'>('BUY');
     const [selectedAsset, setSelectedAsset] = useState<AssetDefinition | null>(null);
     const [pickerOpen, setPickerOpen] = useState(false);
     const [amount, setAmount] = useState('');
@@ -94,6 +97,7 @@ export const AddTransactionForm: React.FC = () => {
     const [currency, setCurrency] = useState('EUR');
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
     const [loading, setLoading] = useState(false);
+    const [deductCashForBuy, setDeductCashForBuy] = useState(true);
 
     // === Stav pre rozdelenie nákupu ===
     const [splitMode, setSplitMode] = useState(false);
@@ -110,16 +114,31 @@ export const AddTransactionForm: React.FC = () => {
     const splitOverflow = otherAllocated > totalAmt;
 
     const canSplit = type === 'BUY' && portfolios.length > 1 && !!selectedAsset;
+    const isDividend = type === 'DIVIDEND';
+
+    // === Dividend holdings preview ===
+    const dividendHoldings = useMemo(() => {
+        if (!isDividend || !selectedAsset) return {} as Record<string, number>;
+        return getHoldingsByAsset(selectedAsset.symbol);
+    }, [isDividend, selectedAsset, getHoldingsByAsset]);
+
+    const dividendTotalShares = useMemo(
+        () => Object.values(dividendHoldings).reduce((s, v) => s + v, 0),
+        [dividendHoldings]
+    );
+
+    const dividendTotal = parseFloat(totalPrice) || 0;
+    const dividendPerShare = dividendTotalShares > 0 ? dividendTotal / dividendTotalShares : 0;
     const otherPortfolios = portfolios.filter(p => p.id !== selectedPortfolioId);
     const currentPortfolio = portfolios.find(p => p.id === selectedPortfolioId);
+    const selectableCurrencies = getSelectableCurrencies(settings.cashCurrencies, currency);
 
     const handleSelectAsset = (asset: AssetDefinition) => {
         setSelectedAsset(asset);
         setPickerOpen(false);
         setSplitMode(false);
         setSplitOther({});
-        if (asset.type === 'STOCK') setCurrency('EUR');
-        else setCurrency('USD');
+        setCurrency(getPreferredTransactionCurrency(asset.type, settings.cashCurrencies));
     };
 
     const handleToggleSplit = () => {
@@ -141,6 +160,40 @@ export const AddTransactionForm: React.FC = () => {
 
         setLoading(true);
         try {
+            // === DIVIDEND ===
+            if (type === 'DIVIDEND') {
+                if (dividendTotalShares === 0) { alert('Žiadne portfólio nedrží toto aktívum.'); return; }
+                const total = parseFloat(totalPrice);
+                if (isNaN(total) || total <= 0) { alert('Zadajte celkovú sumu dividendy.'); return; }
+
+                let rate = 1;
+                if (currency !== 'EUR') rate = await PriceService.getExchangeRate(currency, 'EUR');
+
+                const perShare = total / dividendTotalShares;
+                // Uložiť DIVIDEND transakcie do histórie
+                addDividendTransactions(selectedAsset.symbol, dividendHoldings, perShare, currency, rate, new Date(date).toISOString());
+                // Pripísať hotovosť každému portfóliu v jednej batch aktualizácii cash účtov
+                addFromSellBatch(
+                    Object.entries(dividendHoldings)
+                        .filter(([, held]) => held > 0)
+                        .map(([portfolioId, held]) => {
+                            const portfolioAmount = total * (held / dividendTotalShares);
+                            return {
+                                portfolioId,
+                                currency,
+                                amount: portfolioAmount,
+                                eurEquivalent: portfolioAmount * rate
+                            };
+                        })
+                );
+
+                setSelectedAsset(null);
+                setTotalPrice('');
+                setPickerOpen(false);
+                alert('Dividenda úspešne zaúčtovaná!');
+                return;
+            }
+
             const amt = parseFloat(amount);
             const total = parseFloat(totalPrice);
             const pricePerUnit = total / amt;
@@ -180,10 +233,17 @@ export const AddTransactionForm: React.FC = () => {
                     splits
                 );
 
-                // Odčítaj hotovosť z každého portfólia proporcionálne
-                for (const split of splits) {
-                    const fraction = split.amount / amt;
-                    deductForBuy(split.portfolioId, currency, total * fraction, totalEur * fraction);
+                if (deductCashForBuy) {
+                    // Odčítaj hotovosť z každého portfólia v jednej batch aktualizácii cash účtov.
+                    deductForBuyBatch(splits.map(split => {
+                        const fraction = split.amount / amt;
+                        return {
+                            portfolioId: split.portfolioId,
+                            currency,
+                            amount: total * fraction,
+                            eurEquivalent: totalEur * fraction,
+                        };
+                    }));
                 }
             } else {
                 addTransaction({
@@ -199,7 +259,9 @@ export const AddTransactionForm: React.FC = () => {
 
                 // Hotovostné operácie
                 if (type === 'BUY') {
-                    deductForBuy(selectedPortfolioId, currency, total, totalEur);
+                    if (deductCashForBuy) {
+                        deductForBuy(selectedPortfolioId, currency, total, totalEur);
+                    }
                 } else {
                     addFromSell(selectedPortfolioId, currency, total, totalEur);
                 }
@@ -211,6 +273,7 @@ export const AddTransactionForm: React.FC = () => {
             setPickerOpen(false);
             setSplitMode(false);
             setSplitOther({});
+            setDeductCashForBuy(true);
             alert('Transakcia úspešne pridaná!');
         } catch (error) {
             console.error(error);
@@ -227,24 +290,26 @@ export const AddTransactionForm: React.FC = () => {
             <h3>Pridať Transakciu</h3>
             <form onSubmit={handleSubmit}>
 
-                {/* BUY / SELL toggle */}
+                {/* BUY / SELL / DIVIDEND toggle */}
                 <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-                    {(['BUY', 'SELL'] as const).map(t => (
+                    {([
+                        { t: 'BUY',      label: '↑ Nákup',    color: 'var(--accent-green)' },
+                        { t: 'SELL',     label: '↓ Predaj',   color: 'var(--accent-red)' },
+                        { t: 'DIVIDEND', label: '÷ Dividenda', color: 'var(--primary-color)' },
+                    ] as const).map(({ t, label, color }) => (
                         <button
                             key={t}
                             type="button"
                             onClick={() => { setType(t); setSplitMode(false); setSplitOther({}); }}
                             style={{
                                 flex: 1, padding: '12px 0', borderRadius: '12px', fontWeight: 700,
-                                fontSize: '1rem', cursor: 'pointer', border: 'none',
-                                background: type === t
-                                    ? (t === 'BUY' ? 'var(--accent-green)' : 'var(--accent-red)')
-                                    : 'rgba(255,255,255,0.06)',
+                                fontSize: t === 'DIVIDEND' ? '0.85rem' : '1rem', cursor: 'pointer', border: 'none',
+                                background: type === t ? color : 'rgba(255,255,255,0.06)',
                                 color: type === t ? '#fff' : 'var(--text-secondary)',
                                 opacity: type === t ? 1 : 0.6
                             }}
                         >
-                            {t === 'BUY' ? '↑ Nákup' : '↓ Predaj'}
+                            {label}
                         </button>
                     ))}
                 </div>
@@ -302,8 +367,78 @@ export const AddTransactionForm: React.FC = () => {
                     )}
                 </div>
 
+                {/* === DIVIDEND polia === */}
+                {selectedAsset && isDividend && (
+                    <>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
+                            <div className="input-group" style={{ marginBottom: 0 }}>
+                                <label>Celková suma dividendy</label>
+                                <input
+                                    type="number" step="any" min="0"
+                                    value={totalPrice} onChange={e => setTotalPrice(e.target.value)}
+                                    placeholder="napr. 150.00"
+                                    required
+                                />
+                            </div>
+                            <div className="input-group" style={{ marginBottom: 0 }}>
+                                <label>Mena</label>
+                                <select value={currency} onChange={e => setCurrency(e.target.value)}>
+                                    {selectableCurrencies.map(c => <option key={c} value={c}>{c}</option>)}
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="input-group">
+                            <label>Dátum výplaty</label>
+                            <input type="date" value={date} onChange={e => setDate(e.target.value)} required />
+                        </div>
+
+                        {/* Rozdelenie dividendy */}
+                        {dividendTotalShares > 0 ? (
+                            <div style={{
+                                background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
+                                borderRadius: 12, padding: '12px 14px', marginBottom: 16
+                            }}>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+                                    Rozdelenie dividendy
+                                </div>
+                                {Object.entries(dividendHoldings).map(([portfolioId, held]) => {
+                                    const portfolio = portfolios.find(p => p.id === portfolioId);
+                                    const share = dividendTotal > 0 ? dividendTotal * (held / dividendTotalShares) : 0;
+                                    return (
+                                        <div key={portfolioId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                            <div>
+                                                <span style={{ fontSize: '0.88rem', fontWeight: 600 }}>{portfolio?.name ?? portfolioId}</span>
+                                                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: 8 }}>
+                                                    {held % 1 === 0 ? held : held.toFixed(4)} ks ({((held / dividendTotalShares) * 100).toFixed(1)} %)
+                                                </span>
+                                            </div>
+                                            <span style={{ fontWeight: 700, color: 'var(--accent-green)', fontSize: '0.92rem' }}>
+                                                {share > 0 ? `+${share.toFixed(2)} ${currency}` : '—'}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                    <span>Celkom: {dividendTotalShares} ks</span>
+                                    {dividendPerShare > 0 && <span>{dividendPerShare.toFixed(4)} {currency}/ks</span>}
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={{ fontSize: '0.82rem', color: 'var(--accent-red)', marginBottom: 16 }}>
+                                Žiadne portfólio nedrží aktívum {selectedAsset.symbol}.
+                            </div>
+                        )}
+
+                        <button type="submit" className="btn-primary" disabled={loading || dividendTotalShares === 0 || dividendTotal <= 0}
+                            style={{ background: 'var(--primary-color)', marginTop: 4 }}>
+                            {loading ? 'Spracovávam...' : '÷ Zaúčtovať Dividendu'}
+                        </button>
+                    </>
+                )}
+
                 {/* Ostatné polia */}
-                {selectedAsset && (
+                {selectedAsset && !isDividend && (
                     <>
                         <div className="input-group">
                             <label>Množstvo (Units)</label>
@@ -328,10 +463,7 @@ export const AddTransactionForm: React.FC = () => {
                             <div className="input-group" style={{ marginBottom: 0 }}>
                                 <label>Mena</label>
                                 <select value={currency} onChange={e => setCurrency(e.target.value)}>
-                                    <option value="EUR">EUR</option>
-                                    <option value="USD">USD</option>
-                                    <option value="CZK">CZK</option>
-                                    <option value="GBP">GBP</option>
+                                    {selectableCurrencies.map(c => <option key={c} value={c}>{c}</option>)}
                                 </select>
                             </div>
                         </div>
@@ -344,6 +476,34 @@ export const AddTransactionForm: React.FC = () => {
                                 required
                             />
                         </div>
+
+                        {isBuy && (
+                            <label style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                marginBottom: 16,
+                                padding: '10px 12px',
+                                border: '1px solid var(--border-color)',
+                                borderRadius: '10px',
+                                cursor: 'pointer'
+                            }}>
+                                <input
+                                    type="checkbox"
+                                    checked={deductCashForBuy}
+                                    onChange={e => setDeductCashForBuy(e.target.checked)}
+                                    style={{ width: 16, height: 16 }}
+                                />
+                                <div>
+                                    <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                        Odpočítať z hotovosti
+                                    </div>
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                                        Ak vypnete, pridá sa len nákupná transakcia bez zmeny hotovostných účtov.
+                                    </div>
+                                </div>
+                            </label>
+                        )}
 
                         {/* === Rozdelenie nákupu medzi portfóliá === */}
                         {canSplit && (

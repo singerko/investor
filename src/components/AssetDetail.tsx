@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { AssetStat } from '../hooks/usePortfolioStats';
 import { TransactionList } from './TransactionList';
-import { ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { useSettings } from '../store/SettingsContext';
 import { useAssetStore } from '../store/AssetContext';
 import { PriceHistoryService, getTimeRangeCutoff } from '../services/PriceHistoryService';
@@ -32,6 +32,10 @@ interface Props {
 
 export const AssetDetail: React.FC<Props> = ({ stat, onBack }) => {
     const isProfit = stat.profit >= 0;
+    const showPriceWarning = stat.priceStatus !== 'fresh';
+    const warningText = stat.priceStatus === 'estimated'
+        ? 'Používam odhad podľa priemernej nákupnej ceny.'
+        : 'Používam poslednú známu cenu.';
     const { settings } = useSettings();
     const { getAssetBySymbol } = useAssetStore();
     const assetDef = getAssetBySymbol(stat.symbol);
@@ -77,7 +81,19 @@ export const AssetDetail: React.FC<Props> = ({ stat, onBack }) => {
                     </div>
                     <div style={{ textAlign: 'right' }}>
                         <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Aktuálna Cena</div>
-                        <div>{formatEUR(stat.currentPrice)}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                            <span>{formatEUR(stat.currentPrice)}</span>
+                            {showPriceWarning && (
+                                <span title={warningText} style={{ display: 'inline-flex', alignItems: 'center', color: '#f59e0b' }}>
+                                    <AlertTriangle size={14} />
+                                </span>
+                            )}
+                        </div>
+                        {showPriceWarning && (
+                            <div style={{ fontSize: '0.72rem', color: '#f59e0b', marginTop: 2 }}>
+                                {stat.priceStatus === 'estimated' ? 'Odhadovaná cena' : 'Posledná známa cena'}
+                            </div>
+                        )}
                     </div>
                     <div>
                         <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Zisk/Strata</div>
@@ -120,12 +136,12 @@ export const AssetDetail: React.FC<Props> = ({ stat, onBack }) => {
             {settings.enablePriceHistory && assetDef && (() => {
                 const cutoff = getTimeRangeCutoff(chartRange);
                 const snapshots = PriceHistoryService.getSnapshots().filter(
-                    s => new Date(s.timestamp) >= cutoff && s.prices[assetDef.id] != null
+                    s => new Date(s.timestamp) >= cutoff && PriceHistoryService.getSnapshotPrice(s, assetDef) != null
                 );
                 if (snapshots.length === 0) return null;
                 const chartData = snapshots.map(s => ({
                     x: new Date(s.timestamp).getTime(),
-                    y: s.prices[assetDef.id],
+                    y: PriceHistoryService.getSnapshotPrice(s, assetDef) || 0,
                 }));
                 return (
                     <div className="card" style={{ marginBottom: 0 }}>

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useAssetStore, type Transaction } from '../store/AssetContext';
 import { useSettings } from '../store/SettingsContext';
 import { PriceService } from '../services/PriceService';
+import { getSelectableCurrencies } from '../utils/currencyOptions';
 
 // === Pomocné funkcie pre formátovanie ===
 
@@ -29,11 +30,13 @@ const EditTransactionForm: React.FC<{
     onCancel: () => void;
 }> = ({ t, onSave, onCancel }) => {
     const { updateTransaction } = useAssetStore();
+    const { settings } = useSettings();
     const [amount, setAmount] = useState(String(t.amount));
     const [totalPrice, setTotalPrice] = useState(String(t.originalPricePerUnit * t.amount));
     const [currency, setCurrency] = useState(t.originalCurrency);
     const [date, setDate] = useState(t.date.split('T')[0]);
     const [loading, setLoading] = useState(false);
+    const selectableCurrencies = getSelectableCurrencies(settings.cashCurrencies, t.originalCurrency);
 
     const handleSave = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -65,7 +68,7 @@ const EditTransactionForm: React.FC<{
     return (
         <form onSubmit={handleSave} style={{ padding: '12px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
             <div style={{ fontWeight: 600, marginBottom: 10, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                Upraviť: {t.assetSymbol} ({t.type === 'BUY' ? 'Nákup' : 'Predaj'})
+                Upraviť: {t.assetSymbol} ({t.type === 'BUY' ? 'Nákup' : t.type === 'DIVIDEND' ? 'Dividenda' : 'Predaj'})
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div className="input-group" style={{ margin: 0 }}>
@@ -79,10 +82,9 @@ const EditTransactionForm: React.FC<{
                 <div className="input-group" style={{ margin: 0 }}>
                     <label style={{ fontSize: '0.75rem' }}>Mena</label>
                     <select value={currency} onChange={e => setCurrency(e.target.value)}>
-                        <option value="USD">USD</option>
-                        <option value="EUR">EUR</option>
-                        <option value="CZK">CZK</option>
-                        <option value="GBP">GBP</option>
+                        {selectableCurrencies.map(code => (
+                            <option key={code} value={code}>{code}</option>
+                        ))}
                     </select>
                 </div>
                 <div className="input-group" style={{ margin: 0 }}>
@@ -115,9 +117,10 @@ const TransactionRow: React.FC<{
     onEdit: () => void;
     onDelete: () => void;
 }> = ({ t, isTimeTestPassed, onEdit, onDelete }) => {
+    const isDividend = t.type === 'DIVIDEND';
     const isBuy = t.type === 'BUY';
-    const colorClass = isBuy ? 'text-green' : 'text-red';
-    const amountSign = isBuy ? '+' : '-';
+    const colorClass = isBuy ? 'text-green' : isDividend ? undefined : 'text-red';
+    const amountSign = isBuy ? '+' : isDividend ? '' : '-';
     const totalOrig = t.amount * t.originalPricePerUnit;
 
     return (
@@ -134,11 +137,13 @@ const TransactionRow: React.FC<{
                 <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>{formatDate(t.date)}</div>
                 {/* Tlačidlá akcií */}
                 <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                    <button onClick={onEdit} style={{
-                        background: 'transparent', border: '1px solid var(--border-color)',
-                        color: 'var(--text-secondary)', padding: '2px 8px',
-                        borderRadius: '6px', fontSize: '0.72rem', cursor: 'pointer'
-                    }}>Upraviť</button>
+                    {!isDividend && (
+                        <button onClick={onEdit} style={{
+                            background: 'transparent', border: '1px solid var(--border-color)',
+                            color: 'var(--text-secondary)', padding: '2px 8px',
+                            borderRadius: '6px', fontSize: '0.72rem', cursor: 'pointer'
+                        }}>Upraviť</button>
+                    )}
                     <button onClick={onDelete} style={{
                         background: 'transparent', border: '1px solid var(--accent-red)',
                         color: 'var(--accent-red)', padding: '2px 8px',
@@ -149,31 +154,52 @@ const TransactionRow: React.FC<{
 
             {/* Pravá časť: Hodnota a Detaily */}
             <div style={{ textAlign: 'right' }}>
-                <div className={colorClass} style={{ fontWeight: 600 }}>
-                    {amountSign}{t.amount} {t.assetSymbol}
-                </div>
-                <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                    {formatCurrency(totalOrig, t.originalCurrency)}
-                    {t.originalCurrency !== 'EUR' && (
-                        <span style={{ marginLeft: 6 }}>
-                            ({formatCurrency(t.amount * t.eurPricePerUnit, 'EUR')})
-                        </span>
-                    )}
-                </div>
-                {t.type === 'BUY' && (
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                        Zostáva: {t.remainingAmount?.toFixed(4)}
-                    </div>
-                )}
-                {t.type === 'BUY' && (
-                    <div style={{
-                        fontSize: '0.75rem',
-                        marginTop: 2,
-                        color: isTimeTestPassed ? 'var(--accent-green)' : '#64748b',
-                        fontWeight: isTimeTestPassed ? 600 : undefined
-                    }}>
-                        V pozícii: {formatHoldingPeriod(t.date)}{isTimeTestPassed ? ' ✓' : ''}
-                    </div>
+                {isDividend ? (
+                    <>
+                        <div style={{ fontWeight: 600, color: 'var(--primary-color)' }}>
+                            ÷ Dividenda
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
+                            {formatCurrency(totalOrig, t.originalCurrency)}
+                            {t.originalCurrency !== 'EUR' && (
+                                <span style={{ marginLeft: 6 }}>
+                                    ({formatCurrency(totalOrig * t.exchangeRateToEUR, 'EUR')})
+                                </span>
+                            )}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                            {t.amount.toFixed(4)} ks × {formatCurrency(t.originalPricePerUnit, t.originalCurrency)}
+                        </div>
+                    </>
+                ) : (
+                    <>
+                        <div className={colorClass} style={{ fontWeight: 600 }}>
+                            {amountSign}{t.amount} {t.assetSymbol}
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
+                            {formatCurrency(totalOrig, t.originalCurrency)}
+                            {t.originalCurrency !== 'EUR' && (
+                                <span style={{ marginLeft: 6 }}>
+                                    ({formatCurrency(t.amount * t.eurPricePerUnit, 'EUR')})
+                                </span>
+                            )}
+                        </div>
+                        {t.type === 'BUY' && (
+                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                                Zostáva: {t.remainingAmount?.toFixed(4)}
+                            </div>
+                        )}
+                        {t.type === 'BUY' && (
+                            <div style={{
+                                fontSize: '0.75rem',
+                                marginTop: 2,
+                                color: isTimeTestPassed ? 'var(--accent-green)' : '#64748b',
+                                fontWeight: isTimeTestPassed ? 600 : undefined
+                            }}>
+                                V pozícii: {formatHoldingPeriod(t.date)}{isTimeTestPassed ? ' ✓' : ''}
+                            </div>
+                        )}
+                    </>
                 )}
             </div>
         </div>
